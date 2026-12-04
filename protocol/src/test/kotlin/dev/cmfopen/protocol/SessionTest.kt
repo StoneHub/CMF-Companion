@@ -52,6 +52,35 @@ class SessionTest {
         assertEquals(listOf("next", "raw:42"), synchronized(pressed) { pressed.map { it.id } })
     }
 
+    /**
+     * Stall diagnostic (issue #8). Pairs with the simulator, then withholds the reply to one
+     * request and prints the session trace, the last step sent and the reply it was waiting for.
+     * If an earlier step breaks, the trace ends at that step instead. See README "Debugging a stall".
+     */
+    @Test fun stalledExchangeShowsTheLastStepAndTheReplyItExpected() = runBlocking {
+        val sim = SimWatch()
+        val trace = ArrayList<String>()
+        val s = Session(sim, timeoutMs = 500, log = { dir, text -> synchronized(trace) { trace += "$dir $text" } })
+        try {
+            s.pair()
+            assertEquals(87, s.battery().level) // control: the same session answers a normal request
+            sim.withhold += Ops.FIRMWARE_VERSION_RET
+            val stall = assertFailsWith<java.util.concurrent.TimeoutException> { s.firmwareVersion() }
+            println("stall: ${stall.message}")
+            val lastSent = synchronized(trace) { trace.last { it.startsWith("->") } }
+            assertTrue(lastSent.startsWith("-> FIRMWARE_VERSION_GET"), lastSent)
+            assertEquals("no FIRMWARE_VERSION_RET reply to FIRMWARE_VERSION_GET", stall.message)
+            assertEquals(listOf(Ops.FIRMWARE_VERSION_RET), sim.withheld)
+        } finally {
+            synchronized(trace) {
+                println("-- session trace --")
+                trace.forEach { println("  $it") }
+                println("last step sent: ${trace.lastOrNull { it.startsWith("->") }}")
+                println("withheld by sim: ${sim.withheld.map(Ops::nameOf)}")
+            }
+        }
+    }
+
     @Test fun wrongSecretFailsCleanly() = runBlocking {
         val s = Session(SimWatch(), timeoutMs = 1_000)
         assertFailsWith<Exception> { s.pair(secret = ByteArray(16)) }

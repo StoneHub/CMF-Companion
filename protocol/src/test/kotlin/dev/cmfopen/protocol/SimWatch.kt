@@ -26,7 +26,13 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
 
     override fun setNotifyHandler(handler: (Channel, ByteArray) -> Unit) { this.handler = handler }
 
+    /** Replies the simulator swallows instead of sending, to reproduce a stalled exchange. */
+    val withhold = HashSet<Op>()
+    /** Replies swallowed because of [withhold], in order. */
+    val withheld = ArrayList<Op>()
+
     private fun reply(op: Op, payload: ByteArray = ByteArray(0), bare: Boolean = false) {
+        if (op in withhold) { withheld += op; return }
         val k = key
         val frames = if (bare) listOf(Bytes.fromHex("f50000%04x00010001%04x".format(op.cmd1, op.cmd2)))
         else Frame.encode(op, payload, k, mtu, omitPlaintextCrc = true)
@@ -39,7 +45,9 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
     /** Send several messages strictly in order (separate [reply] calls may interleave). */
     private fun replyInOrder(messages: List<Message>) {
         val k = key
-        val frames = messages.flatMap { Frame.encode(it.op, it.payload, k, mtu, omitPlaintextCrc = true) }
+        val (held, sent) = messages.partition { it.op in withhold }
+        withheld += held.map { it.op }
+        val frames = sent.flatMap { Frame.encode(it.op, it.payload, k, mtu, omitPlaintextCrc = true) }
         frames.forEach { outbox.trySend(Channel.COMMAND to it) }
     }
 
