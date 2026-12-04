@@ -42,8 +42,9 @@ the same protocol and should work.
 
 ## 02 &nbsp;/&nbsp; INSTALL
 
-Grab the latest `cmf-companion-debug` APK from the
-[Actions tab](../../actions/workflows/android.yml), or build it:
+Download `cmf-companion-vX.Y.Z.apk` from the [latest release](../../releases/latest) and
+install it on the phone. For a build of the newest `main`, take the `cmf-companion-debug`
+artifact from the [Actions tab](../../actions/workflows/android.yml). Or build it yourself:
 
 ```sh
 git clone --recurse-submodules https://github.com/StoneHub/CMF-Companion
