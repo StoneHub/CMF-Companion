@@ -78,6 +78,30 @@ Python reference implementation:
 ./gradlew -PprotocolOnly :protocol:test
 ```
 
+**Debugging a stall.** One test pairs with the simulated watch (`SimWatch`), withholds the
+reply to one request, and prints the session trace. No watch, Bluetooth or capture needed:
+
+```sh
+./gradlew -PprotocolOnly :protocol:test --tests '*SessionTest.stalledExchange*' --rerun
+```
+
+A passing run ends with this checkpoint:
+
+```
+stall: no FIRMWARE_VERSION_RET reply to FIRMWARE_VERSION_GET
+last step sent: -> FIRMWARE_VERSION_GET a5
+withheld by sim: [FIRMWARE_VERSION_RET]
+```
+
+If the protocol layer breaks earlier, the test fails and the trace stops at the first
+wrong step instead: `last step sent` names it and `withheld by sim` is empty. To reproduce
+another stall, add its reply op to `sim.withhold` in that test. The simulator only proves
+the phone side: framing, keys, the order of steps and which reply each request waits for.
+Check these on a real watch: whether and when the firmware actually answers (the
+simulator answers at once; a real watch may wait for the wearer, and on a bad key it goes
+silent where the simulator throws a decrypt error), BLE transport, MTU and reconnects, and
+the unknown frames sent on connect.
+
 Everything the app does is logged on its **Log** tab and in `adb logcat -s CmfCompanion`.
 
 **Power.** One BLE connection, no polling. The service sleeps until the watch, a
