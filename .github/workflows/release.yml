@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   release:
-    uses: StoneHub/fdroid/.github/workflows/android-release.yml@v1
+    uses: StoneHub/fdroid/.github/workflows/android-release.yml@main
     with:
       cert-sha256: a22e99c3f7c899191a2fd6aed1533a600627dbb3bdae38c0b7a84d11b92eb593
       submodules: "true"
