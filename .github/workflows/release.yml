@@ -7,6 +7,9 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  # Dry run (build, sign, check; no release) whenever the release setup changes.
+  pull_request:
+    paths: [".github/workflows/release.yml"]
 
 permissions:
   contents: write
