@@ -1,0 +1,17 @@
+CMF Companion replaces Nothing X for the CMF Watch 3 Pro (and should work with the Watch Pro 2, which uses the same protocol). It keeps one Bluetooth LE connection to the watch from a quiet foreground service. Pairing goes through the watch's factory shell, so there is no Nothing account and nothing leaves your phone.
+
+What it does:
+<ul>
+<li>Pairs, logs in with the stored key and reconnects with backoff</li>
+<li>Notifications from any app, with a per-app allow and mute list; calls show as "Call: name"</li>
+<li>Now playing from YouTube, podcasts, Spotify and others, with play, skip and volume from the wrist</li>
+<li>Weather from Open-Meteo, by location or a typed city</li>
+<li>Time sync on connect, on time-zone change and every 15 minutes; battery level</li>
+<li>Find my phone (rings even on silent) and find my watch</li>
+<li>Watch apps from the CMF-Open store, run unchanged in a hidden WebView; import your own .js</li>
+<li>Install photo and structured watch faces (.bin)</li>
+</ul>
+
+Before first use, force-stop or uninstall Nothing X: the watch talks to one phone app at a time.
+
+Built on CMF-Open by TechJeeper, whose reverse engineering and Python cmfkit are the foundation of this app.

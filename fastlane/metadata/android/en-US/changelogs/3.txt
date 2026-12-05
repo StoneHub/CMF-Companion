@@ -1,0 +1,3 @@
+First release signed with CMF Companion's permanent key, published through Monroe Stone's F-Droid repo. Future versions update in place.
+
+If you installed v0.2.0 or earlier, uninstall it once before installing this version, then pair the watch again. Earlier builds were signed with a temporary key, so Android can't update over them.
