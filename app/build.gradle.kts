@@ -12,15 +12,15 @@ android {
         applicationId = "dev.cmfopen.companion"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Sideloaded personal build: sign release with the debug key so it installs without setup.
-            signingConfig = signingConfigs.getByName("debug")
+            // Release APKs are signed in CI with the app's own key (see .github/workflows/release.yml).
+            // A local assembleRelease is unsigned; use assembleDebug to sideload a build.
         }
     }
 

@@ -43,7 +43,9 @@ the same protocol and should work.
 ## 02 &nbsp;/&nbsp; INSTALL
 
 Download `cmf-companion-vX.Y.Z.apk` from the [latest release](../../releases/latest) and
-install it on the phone. For a build of the newest `main`, take the `cmf-companion-debug`
+install it on the phone. Releases from v0.2.1 on are signed with one permanent key, so each
+new version installs over the last. **Coming from v0.2.0 or earlier:** those builds used a
+throwaway key, so uninstall the old app once, install v0.2.1, and pair the watch again. For a build of the newest `main`, take the `cmf-companion-debug`
 artifact from the [Actions tab](../../actions/workflows/android.yml). Or build it yourself:
 
 ```sh
