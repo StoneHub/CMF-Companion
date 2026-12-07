@@ -34,6 +34,45 @@ class SessionTest {
         assertEquals(mapOf(Ops.UNIT_LENGTH to "0100", Ops.UNIT_TEMPERATURE to "0101"), sim.units)
     }
 
+    @Test fun healthMonitoringSwitchesReachTheWatchByType() = runBlocking {
+        val sim = SimWatch()
+        val session = Session(sim)
+        session.pair()
+        session.setHeartRateMonitoring(true)
+        session.setSpo2Monitoring(false)
+        session.setStressMonitoring(true)
+        assertEquals(mapOf(Payloads.Monitor.HEART_RATE to true, Payloads.Monitor.SPO2 to false, Payloads.Monitor.STRESS to true), sim.monitoring)
+        session.setHeartRateMonitoring(false)
+        assertEquals(false, sim.monitoring[Payloads.Monitor.HEART_RATE])
+    }
+
+    @Test fun settingsWritesSurviveEncryptionAndKeepTheSessionUsable() = runBlocking {
+        val sim = SimWatch()
+        val session = Session(sim, timeoutMs = 2_000)
+        session.pair()
+        session.setHealthAlerts(Payloads.HealthAlerts(hrLow = 40, hrHigh = 130, spo2Low = 85))
+        session.setWaterReminder(Payloads.Reminder(true, 60, quiet = true, quietStartMin = 22 * 60, quietEndMin = 7 * 60))
+        session.setStandReminder(Payloads.Reminder(false, 30))
+        session.setWakeOnWristRaise(true)
+        session.setTimeFormat(twelveHour = true)
+        session.setGoals(Payloads.Goals(10_000, 8_000, 500))
+        session.setAlarms(listOf(Payloads.Alarm(6, 45, days = Payloads.Days.EVERY_DAY)))
+        assertEquals(
+            mapOf(
+                Ops.HEART_MONITORING_ALERTS to "01" + "28" + "82" + "ff" + "55" + "00000000",
+                Ops.WATER_REMINDER_SET to "01003c" + "00013560" + "00006270",
+                Ops.STANDING_REMINDER_SET to "00001e" + "00000000" + "00000000",
+                Ops.WAKE_ON_WRIST_RAISE to "01",
+                Ops.TIME_FORMAT to "01",
+                Ops.GOALS_SET to "00002710" + "00001f40" + "01f4",
+                Ops.ALARMS_SET to "00005eec" + "00017fff" +"00".repeat(24) + "00".repeat(8),
+            ),
+            sim.settings,
+        )
+        // The watch still answers a request after the writes.
+        assertEquals(87, session.battery().level)
+    }
+
     @Test fun notificationsSurviveTheEmptyAckAndUnknownChatter() = runBlocking {
         val sim = SimWatch()
         val s = Session(sim, timeoutMs = 2_000)

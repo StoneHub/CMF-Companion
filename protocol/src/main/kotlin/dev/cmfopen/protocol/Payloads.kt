@@ -153,6 +153,133 @@ object Payloads {
 
     fun parseWeatherCity(p: ByteArray) = Bytes.str(p.copyOfRange(111, 143))
 
+    // -- watch settings -----------------------------------------------------------
+    // Byte layouts ported from Gadgetbridge's CMF Watch Pro support (CmfPreferences.java and
+    // CmfWatchProSupport.onSetAlarms). Unverified on the Watch 3 Pro.
+
+    /** Monitor types for HEART_MONITORING_ENABLED_SET (009B:0001). */
+    object Monitor {
+        /** Gadgetbridge calls this "smart" heart-rate monitoring (its only non-off interval). */
+        const val HEART_RATE = 0x01
+        const val SPO2 = 0x02
+        const val STRESS = 0x04
+    }
+
+    /** HEART_MONITORING_ENABLED_SET (009B:0001): `<type> <on>`. */
+    fun monitoring(type: Int, on: Boolean) = byteArrayOf(type.toByte(), if (on) 1 else 0)
+
+    /**
+     * Alert thresholds in bpm / %. 0 turns that alert off. Gadgetbridge offers low 40/45/50,
+     * high 100..150, active high 155..205 and SpO2 low 80/85/90.
+     */
+    data class HealthAlerts(val hrLow: Int = 0, val hrHigh: Int = 0, val hrActiveHigh: Int = 0, val spo2Low: Int = 0) {
+        val anyOn get() = hrLow != 0 || hrHigh != 0 || hrActiveHigh != 0 || spo2Low != 0
+    }
+
+    /**
+     * HEART_MONITORING_ALERTS (FFFF:9059). All alerts off is the single byte `00`. Otherwise 9 bytes:
+     * `01`, HR low, HR high (FF = off), HR active high (FF = off), SpO2 low, then 4 bytes Gadgetbridge
+     * sends as 00 without knowing what they are.
+     */
+    fun healthAlerts(a: HealthAlerts): ByteArray {
+        if (!a.anyOn) return byteArrayOf(0)
+        fun orOff(v: Int) = (if (v != 0) v else 0xFF).toByte()
+        return byteArrayOf(1, a.hrLow.toByte(), orOff(a.hrHigh), orOff(a.hrActiveHigh), a.spo2Low.toByte(), 0, 0, 0, 0)
+    }
+
+    /**
+     * A water or stand reminder. [intervalMin] must be 0..180 (Gadgetbridge refuses anything else).
+     * The quiet window is local minutes after midnight; Gadgetbridge defaults it to 12:00-14:00.
+     */
+    data class Reminder(
+        val enabled: Boolean,
+        val intervalMin: Int = 60,
+        val quiet: Boolean = false,
+        val quietStartMin: Int = 12 * 60,
+        val quietEndMin: Int = 14 * 60,
+    )
+
+    const val REMINDER_INTERVAL_MAX = 180
+
+    /**
+     * WATER_REMINDER_SET (0061:0001) and STANDING_REMINDER_SET (0060:0001), 11 bytes big-endian:
+     * on u8, interval minutes u16, quiet start u32, quiet end u32 (seconds after midnight). The quiet
+     * times are 0 unless the reminder and its quiet window are both on.
+     */
+    fun reminder(r: Reminder): ByteArray {
+        require(r.intervalMin in 0..REMINDER_INTERVAL_MAX) { "reminder interval must be 0..$REMINDER_INTERVAL_MAX minutes" }
+        val withQuiet = r.enabled && r.quiet
+        return Bytes.concat(
+            byteArrayOf(if (r.enabled) 1 else 0),
+            Bytes.u16be(r.intervalMin),
+            Bytes.u32be(if (withQuiet) r.quietStartMin * 60 else 0),
+            Bytes.u32be(if (withQuiet) r.quietEndMin * 60 else 0),
+        )
+    }
+
+    /** WAKE_ON_WRIST_RAISE (0062:0001): one byte. */
+    fun wakeOnWristRaise(on: Boolean) = byteArrayOf(if (on) 1 else 0)
+
+    /** TIME_FORMAT (005F:0001): one byte, 00 = 24-hour, 01 = 12-hour. */
+    fun timeFormat(twelveHour: Boolean) = byteArrayOf(if (twelveHour) 1 else 0)
+
+    data class Goals(val steps: Int, val distanceM: Int, val calories: Int)
+
+    /** Gadgetbridge writes each goal as a 16-bit field, so this is the largest any goal can be. */
+    const val GOAL_MAX = 0xFFFF
+
+    /**
+     * GOALS_SET (005E:0001), 10 bytes big-endian: `00 00`, steps u16, `00 00`, distance metres u16,
+     * calories u16. Gadgetbridge marks the `00 00` pairs as unknown and refuses goals of 0.
+     */
+    fun goals(g: Goals): ByteArray {
+        for ((name, v) in listOf("steps" to g.steps, "distance" to g.distanceM, "calories" to g.calories)) {
+            require(v in 1..GOAL_MAX) { "$name goal must be 1..$GOAL_MAX" }
+        }
+        return Bytes.concat(byteArrayOf(0, 0), Bytes.u16be(g.steps), byteArrayOf(0, 0), Bytes.u16be(g.distanceM), Bytes.u16be(g.calories))
+    }
+
+    /** Repeat-day bits for [Alarm.days] (Gadgetbridge's Alarm constants). 0 = once. */
+    object Days {
+        const val MON = 1
+        const val TUE = 2
+        const val WED = 4
+        const val THU = 8
+        const val FRI = 16
+        const val SAT = 32
+        const val SUN = 64
+        const val ONCE = 0
+        const val EVERY_DAY = 0x7F
+    }
+
+    data class Alarm(val hour: Int, val minute: Int, val enabled: Boolean = true, val days: Int = Days.ONCE, val label: String = "")
+
+    /** Gadgetbridge's slot count and label limit for the CMF Watch Pro. */
+    const val ALARMS_MAX = 5
+    const val ALARM_LABEL_MAX = 8
+
+    /**
+     * ALARMS_SET (0063:0001): the whole list, 40 bytes per alarm, big-endian:
+     * time u32 (seconds after midnight), index u8, on u8, repeat days u8, `FF`, 24 zero bytes, then the
+     * label (UTF-8, at most 8 bytes) right-aligned in 8 bytes with zero padding in front. Gadgetbridge
+     * marks the `FF` and the 24 zero bytes as unknown, and notes labels don't show on the watch.
+     * An empty list sends an empty payload, which is how Gadgetbridge clears all alarms.
+     */
+    fun alarms(list: List<Alarm>): ByteArray {
+        require(list.size <= ALARMS_MAX) { "at most $ALARMS_MAX alarms" }
+        return Bytes.concat(*list.mapIndexed { i, a ->
+            require(a.hour in 0..23 && a.minute in 0..59) { "bad alarm time ${a.hour}:${a.minute}" }
+            val label = Bytes.clip(a.label, ALARM_LABEL_MAX)
+            Bytes.concat(
+                Bytes.u32be(a.hour * 3600 + a.minute * 60),
+                byteArrayOf(i.toByte(), if (a.enabled) 1 else 0, (a.days and Days.EVERY_DAY).toByte(), 0xFF.toByte()),
+                ByteArray(24),
+                ByteArray(ALARM_LABEL_MAX - label.size),
+                label,
+            )
+        }.toTypedArray())
+    }
+
     data class Battery(val level: Int, val charging: Boolean)
 
     fun parseBattery(p: ByteArray) = Battery(p.u8(0), p.size > 1 && p[1].toInt() != 0)

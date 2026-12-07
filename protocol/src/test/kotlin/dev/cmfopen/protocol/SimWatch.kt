@@ -11,6 +11,10 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
     val notifications = ArrayList<Payloads.Notification>()
     var music: Payloads.MusicInfo? = null
     val units = mutableMapOf<Op, String>()
+    /** Last payload (hex) per settings opcode. HEART_MONITORING_ENABLED_SET goes to [monitoring] instead. */
+    val settings = mutableMapOf<Op, String>()
+    /** Monitor type -> on, from HEART_MONITORING_ENABLED_SET. */
+    val monitoring = mutableMapOf<Int, Boolean>()
     var timeSynced = false
     /** Mimic firmware 1.0.1.77: chatter with unmapped frames right after login. */
     var chatterOnLogin = true
@@ -93,6 +97,10 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
                 }
             }
             Ops.UNIT_LENGTH, Ops.UNIT_TEMPERATURE -> units[m.op] = Bytes.hex(p)
+            // Gadgetbridge documents no replies to settings writes, so the simulator sends none.
+            Ops.HEART_MONITORING_ENABLED_SET -> monitoring[p.u8(0)] = p.u8(1) == 1
+            Ops.HEART_MONITORING_ALERTS, Ops.WATER_REMINDER_SET, Ops.STANDING_REMINDER_SET, Ops.WAKE_ON_WRIST_RAISE,
+            Ops.TIME_FORMAT, Ops.GOALS_SET, Ops.ALARMS_SET -> settings[m.op] = Bytes.hex(p)
             Ops.TIME -> timeSynced = true
             Ops.FIRMWARE_VERSION_GET -> reply(Ops.FIRMWARE_VERSION_RET, byteArrayOf(1, 0, 1, 77))
             Ops.BATTERY -> if (timeSynced) reply(Ops.BATTERY, byteArrayOf(87, 0))

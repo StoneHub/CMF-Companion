@@ -61,6 +61,27 @@ object Ops {
     val UNKNOWN_LANGUAGE = Op(0xFFFF, 0xA06B)
     val UNKNOWN_A06A = Op(0xFFFF, 0xA06A)
 
+    // -- watch settings ---------------------------------------------------------
+    // From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. Gadgetbridge documents no
+    // replies to any of these, so none are listed. Payloads are built in [Payloads].
+
+    /** `<type> <on>`: type 01 heart rate (smart), 02 all-day SpO2, 04 stress. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val HEART_MONITORING_ENABLED_SET = Op(0x009B, 0x0001)
+    /** Heart-rate and SpO2 alert thresholds, see [Payloads.healthAlerts]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val HEART_MONITORING_ALERTS = Op(0xFFFF, 0x9059)
+    /** Stand (inactivity) reminder, see [Payloads.reminder]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val STANDING_REMINDER_SET = Op(0x0060, 0x0001)
+    /** Water (hydration) reminder, see [Payloads.reminder]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val WATER_REMINDER_SET = Op(0x0061, 0x0001)
+    /** One byte, 01 on / 00 off. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val WAKE_ON_WRIST_RAISE = Op(0x0062, 0x0001)
+    /** One byte, 00 24-hour / 01 12-hour. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val TIME_FORMAT = Op(0x005F, 0x0001)
+    /** Daily goals, see [Payloads.goals]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val GOALS_SET = Op(0x005E, 0x0001)
+    /** The full alarm list, 40 bytes per alarm, see [Payloads.alarms]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val ALARMS_SET = Op(0x0063, 0x0001)
+
     /** Watch's replies to UNIT_LENGTH / UNIT_TEMPERATURE (payload 00), seen on a Watch 3 Pro. */
     val UNIT_LENGTH_ACK = Op(0xFFFF, 0xA067)
     val UNIT_TEMPERATURE_ACK = Op(0xFFFF, 0xA068)

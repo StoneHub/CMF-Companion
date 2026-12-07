@@ -226,6 +226,27 @@ class Session(
 
     suspend fun setContacts(entries: List<Payloads.Contact>) = send(Ops.CONTACTS_SET, Payloads.contacts(entries))
 
+    // -- watch settings (encodings from Gadgetbridge, unverified on Watch 3 Pro) -------------
+
+    /** Turn one kind of background monitoring on or off ([Payloads.Monitor]). */
+    suspend fun setMonitoring(type: Int, on: Boolean) = send(Ops.HEART_MONITORING_ENABLED_SET, Payloads.monitoring(type, on))
+
+    suspend fun setHeartRateMonitoring(on: Boolean) = setMonitoring(Payloads.Monitor.HEART_RATE, on)
+    suspend fun setSpo2Monitoring(on: Boolean) = setMonitoring(Payloads.Monitor.SPO2, on)
+    suspend fun setStressMonitoring(on: Boolean) = setMonitoring(Payloads.Monitor.STRESS, on)
+
+    suspend fun setHealthAlerts(alerts: Payloads.HealthAlerts) = send(Ops.HEART_MONITORING_ALERTS, Payloads.healthAlerts(alerts))
+
+    suspend fun setWaterReminder(r: Payloads.Reminder) = send(Ops.WATER_REMINDER_SET, Payloads.reminder(r))
+    suspend fun setStandReminder(r: Payloads.Reminder) = send(Ops.STANDING_REMINDER_SET, Payloads.reminder(r))
+
+    suspend fun setWakeOnWristRaise(on: Boolean) = send(Ops.WAKE_ON_WRIST_RAISE, Payloads.wakeOnWristRaise(on))
+    suspend fun setTimeFormat(twelveHour: Boolean) = send(Ops.TIME_FORMAT, Payloads.timeFormat(twelveHour))
+    suspend fun setGoals(goals: Payloads.Goals) = send(Ops.GOALS_SET, Payloads.goals(goals))
+
+    /** Replace every alarm on the watch with [alarms] (at most [Payloads.ALARMS_MAX]). */
+    suspend fun setAlarms(alarms: List<Payloads.Alarm>) = send(Ops.ALARMS_SET, Payloads.alarms(alarms))
+
     /** Short vibration via the factory shell. SET* commands often execute without echoing OK. */
     suspend fun buzz() {
         runCatching { shell("AT SETMOTOR=1", 2_000) }
