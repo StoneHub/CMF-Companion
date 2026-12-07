@@ -62,25 +62,60 @@ object Ops {
     val UNKNOWN_A06A = Op(0xFFFF, 0xA06A)
 
     // -- watch settings ---------------------------------------------------------
-    // From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. Gadgetbridge documents no
-    // replies to any of these, so none are listed. Payloads are built in [Payloads].
+    // From the Nothing X app's code for the D399 (Watch 3 Pro) at firmware 1.0.1.77, static analysis,
+    // unverified on the wire. Where Gadgetbridge differs, Nothing X wins. FFFF:90xx settings take a
+    // leading 01 to set and 00 to read; the watch answers on FFFF:A0xx. Payloads are in [Payloads].
+    // Reply opcodes marked "inferred" follow the same pattern but are not named in the decompiled code.
 
-    /** `<type> <on>`: type 01 heart rate (smart), 02 all-day SpO2, 04 stress. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
-    val HEART_MONITORING_ENABLED_SET = Op(0x009B, 0x0001)
-    /** Heart-rate and SpO2 alert thresholds, see [Payloads.healthAlerts]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
-    val HEART_MONITORING_ALERTS = Op(0xFFFF, 0x9059)
-    /** Stand (inactivity) reminder, see [Payloads.reminder]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
-    val STANDING_REMINDER_SET = Op(0x0060, 0x0001)
-    /** Water (hydration) reminder, see [Payloads.reminder]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
-    val WATER_REMINDER_SET = Op(0x0061, 0x0001)
-    /** One byte, 01 on / 00 off. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    /** Health switch: set `<type> <on>` (type 1 heart rate, 2 SpO2, 3 sport, 4 stress). From Nothing X (D399, .77), unverified. Reply op inferred: this one or [HEALTH_SWITCH_GET]. */
+    val HEALTH_SWITCH = Op(0x009B, 0x0001)
+    /** Read one health switch: `<type>`. From Nothing X (D399, .77), unverified. */
+    val HEALTH_SWITCH_GET = Op(0x009B, 0x0002)
+    /** Heart-rate, SpO2 and stress alerts, see [Payloads.healthAlerts]. From Nothing X (D399, .77), unverified. */
+    val HEALTH_PARAMS = Op(0xFFFF, 0x9059)
+    val HEALTH_PARAMS_REPLY = Op(0xFFFF, 0xA059)
+    /** Heart-rate measuring interval, see [Payloads.heartRateInterval]. From Nothing X (D399, .77), unverified. */
+    val HR_INTERVAL = Op(0xFFFF, 0x908C)
+    val HR_INTERVAL_REPLY = Op(0xFFFF, 0xA08C)
+    /** Sleep monitoring switch. From Nothing X (D399, .77), unverified. */
+    val SLEEP_MONITORING = Op(0xFFFF, 0x9096)
+    val SLEEP_MONITORING_REPLY = Op(0xFFFF, 0xA096)
+    /** Stand reminder, protocol V2 (used at .77), see [Payloads.reminder]. From Nothing X (D399, .77), unverified. */
+    val STAND_REMINDER = Op(0xFFFF, 0x90E0)
+    val STAND_REMINDER_REPLY = Op(0xFFFF, 0xA0E0)
+    /** Water reminder, protocol V2 (used at .77), see [Payloads.reminder]. From Nothing X (D399, .77), unverified. Reply op inferred. */
+    val WATER_REMINDER = Op(0xFFFF, 0x90E1)
+    val WATER_REMINDER_REPLY = Op(0xFFFF, 0xA0E1)
+    /** Older V1 reminders (what Gadgetbridge sends). Not used: Nothing X sends V2 to this watch. */
+    val STAND_REMINDER_V1 = Op(0x0060, 0x0001)
+    val WATER_REMINDER_V1 = Op(0x0061, 0x0001)
+    /** Raise to wake: set `<on>`; the watch replies to [WAKE_ON_WRIST_RAISE_GET] on this same opcode. From Nothing X (D399, .77), unverified. */
     val WAKE_ON_WRIST_RAISE = Op(0x0062, 0x0001)
-    /** One byte, 00 24-hour / 01 12-hour. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    val WAKE_ON_WRIST_RAISE_GET = Op(0x0062, 0x0002)
+    /** One byte, 00 24-hour / 01 12-hour. No read. From Nothing X (D399, .77), unverified. */
     val TIME_FORMAT = Op(0x005F, 0x0001)
-    /** Daily goals, see [Payloads.goals]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    /** Daily goals, 27 bytes, see [Payloads.goals]. No read known. From Nothing X (D399, .77), unverified. */
     val GOALS_SET = Op(0x005E, 0x0001)
-    /** The full alarm list, 40 bytes per alarm, see [Payloads.alarms]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
+    /** Sleep goal (`01 <goal LE16>`, unit uncertain). Named for the log only; not sent. From Nothing X (D399, .77). */
+    val SLEEP_GOAL = Op(0xFFFF, 0x9074)
+    val SLEEP_GOAL_REPLY = Op(0xFFFF, 0xA074)
+    /** Do not disturb: set `<on>`, acked with [DND_ACK]; the watch replies to [DND_GET] on this same opcode. From Nothing X (D399, .77), unverified. */
+    val DND = Op(0x0099, 0x0001)
+    val DND_GET = Op(0x0099, 0x0002)
+    val DND_ACK = Op(0x0099, 0x0003)
+    /** Do-not-disturb schedule, see [Payloads.dndSchedule]. From Nothing X (D399, .77), unverified. */
+    val DND_SCHEDULE = Op(0xFFFF, 0x90A2)
+    val DND_SCHEDULE_REPLY = Op(0xFFFF, 0xA0A2)
+    /** Workout auto-detection switch. From Nothing X (D399, .77), unverified. */
+    val WORKOUT_DETECTION = Op(0xFFFF, 0x907A)
+    val WORKOUT_DETECTION_REPLY = Op(0xFFFF, 0xA07A)
+    /** Call reminder switch (vibrate for incoming calls). From Nothing X (D399, .77), unverified. Reply op inferred. */
+    val CALL_REMINDER = Op(0xFFFF, 0x9066)
+    val CALL_REMINDER_REPLY = Op(0xFFFF, 0xA066)
+    /** The full alarm list, 41 bytes per alarm, see [Payloads.alarms]. From Nothing X (D399, .77), unverified. */
     val ALARMS_SET = Op(0x0063, 0x0001)
+    /** Read the alarm list (`00`); the watch replies on this same opcode with the records. From Nothing X (D399, .77), unverified. */
+    val ALARMS_GET = Op(0x0063, 0x0002)
 
     /**
      * Button and gesture functions (crown double-press, wrist-rotate and shake gestures). From the

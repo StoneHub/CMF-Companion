@@ -34,43 +34,114 @@ class SessionTest {
         assertEquals(mapOf(Ops.UNIT_LENGTH to "0100", Ops.UNIT_TEMPERATURE to "0101"), sim.units)
     }
 
-    @Test fun healthMonitoringSwitchesReachTheWatchByType() = runBlocking {
-        val sim = SimWatch()
-        val session = Session(sim)
-        session.pair()
-        session.setHeartRateMonitoring(true)
-        session.setSpo2Monitoring(false)
-        session.setStressMonitoring(true)
-        assertEquals(mapOf(Payloads.Monitor.HEART_RATE to true, Payloads.Monitor.SPO2 to false, Payloads.Monitor.STRESS to true), sim.monitoring)
-        session.setHeartRateMonitoring(false)
-        assertEquals(false, sim.monitoring[Payloads.Monitor.HEART_RATE])
-    }
-
-    @Test fun settingsWritesSurviveEncryptionAndKeepTheSessionUsable() = runBlocking {
-        val sim = SimWatch()
+    /** Pair a session with a simulator whose setting replies do or don't keep the leading 01. */
+    private suspend fun paired(replyLead: Boolean): Pair<SimWatch, Session> {
+        val sim = SimWatch().apply { this.replyLead = replyLead }
         val session = Session(sim, timeoutMs = 2_000)
         session.pair()
-        session.setHealthAlerts(Payloads.HealthAlerts(hrLow = 40, hrHigh = 130, spo2Low = 85))
-        session.setWaterReminder(Payloads.Reminder(true, 60, quiet = true, quietStartMin = 22 * 60, quietEndMin = 7 * 60))
-        session.setStandReminder(Payloads.Reminder(false, 30))
-        session.setWakeOnWristRaise(true)
-        session.setTimeFormat(twelveHour = true)
-        session.setGoals(Payloads.Goals(10_000, 8_000, 500))
-        session.setAlarms(listOf(Payloads.Alarm(6, 45, days = Payloads.Days.EVERY_DAY)))
-        assertEquals(
-            mapOf(
-                Ops.HEART_MONITORING_ALERTS to "01" + "28" + "82" + "ff" + "55" + "00000000",
-                Ops.WATER_REMINDER_SET to "01003c" + "00013560" + "00006270",
-                Ops.STANDING_REMINDER_SET to "00001e" + "00000000" + "00000000",
-                Ops.WAKE_ON_WRIST_RAISE to "01",
-                Ops.TIME_FORMAT to "01",
-                Ops.GOALS_SET to "00002710" + "00001f40" + "01f4",
-                Ops.ALARMS_SET to "00005eec" + "00017fff" +"00".repeat(24) + "00".repeat(8),
-            ),
-            sim.settings,
+        return sim to session
+    }
+
+    private fun bothReplyForms(block: suspend (SimWatch, Session) -> Unit) = runBlocking {
+        for (lead in listOf(true, false)) {
+            val (sim, session) = paired(lead)
+            block(sim, session)
+        }
+    }
+
+    @Test fun healthSwitchesRoundTripByType() = bothReplyForms { sim, s ->
+        s.setHealthSwitch(Payloads.Monitor.HEART_RATE, true)
+        s.setHealthSwitch(Payloads.Monitor.SPO2, false)
+        s.setHealthSwitch(Payloads.Monitor.STRESS, true)
+        assertEquals(mapOf(Payloads.Monitor.HEART_RATE to true, Payloads.Monitor.SPO2 to false, Payloads.Monitor.STRESS to true), sim.monitoring)
+        assertEquals(true, s.healthSwitch(Payloads.Monitor.HEART_RATE))
+        assertEquals(false, s.healthSwitch(Payloads.Monitor.SPO2))
+        assertEquals(true, s.healthSwitch(Payloads.Monitor.STRESS))
+    }
+
+    @Test fun healthParamsRoundTrip() = bothReplyForms { sim, s ->
+        assertEquals(Payloads.HealthAlerts(), s.healthAlerts())
+        val a = Payloads.HealthAlerts(hrLow = 40, hrHigh = 130, spo2Low = 85, stress = true)
+        s.setHealthAlerts(a)
+        assertEquals("01" + "28" + "82" + "ff" + "55" + "50" + "000000", sim.settings[Ops.HEALTH_PARAMS])
+        assertEquals(a, s.healthAlerts())
+    }
+
+    @Test fun remindersV2RoundTrip() = bothReplyForms { sim, s ->
+        assertEquals(Payloads.Reminder(false), s.standReminder())
+        val stand = Payloads.Reminder(true, 45, quiet = true, activeStartMin = 9 * 60, activeEndMin = 18 * 60)
+        val water = Payloads.Reminder(true, 120)
+        s.setStandReminder(stand)
+        s.setWaterReminder(water)
+        assertEquals(Bytes.hex(Payloads.reminder(stand)), sim.settings[Ops.STAND_REMINDER])
+        assertEquals(stand, s.standReminder())
+        assertEquals(water, s.waterReminder())
+        // Nothing goes to Gadgetbridge's V1 opcodes.
+        assertTrue(Ops.STAND_REMINDER_V1 !in sim.settings && Ops.WATER_REMINDER_V1 !in sim.settings)
+    }
+
+    @Test fun alarmsRoundTrip() = bothReplyForms { sim, s ->
+        assertEquals(emptyList(), s.alarms())
+        val alarms = listOf(
+            Payloads.Alarm(6, 45, days = Payloads.Days.EVERY_DAY, label = "Gym", snooze = true, snoozeMin = 5),
+            Payloads.Alarm(9, 0, enabled = false, days = Payloads.Days.SAT or Payloads.Days.SUN),
         )
-        // The watch still answers a request after the writes.
-        assertEquals(87, session.battery().level)
+        s.setAlarms(alarms)
+        assertEquals(82, sim.settings.getValue(Ops.ALARMS_SET).length / 2)
+        assertEquals(alarms, s.alarms())
+        s.setAlarms(emptyList())
+        assertEquals("00", sim.settings[Ops.ALARMS_SET])
+        assertEquals(emptyList(), s.alarms())
+    }
+
+    @Test fun dndAndScheduleRoundTrip() = bothReplyForms { sim, s ->
+        val acks = ArrayList<Op>()
+        s.onMessage { synchronized(acks) { acks += it.op } }
+        assertEquals(false, s.dnd())
+        s.setDnd(true)
+        assertEquals(true, s.dnd())
+        assertTrue(synchronized(acks) { Ops.DND_ACK in acks })
+        val sched = Payloads.DndSchedule(alwaysOn = true, scheduled = true, startMin = 23 * 60, endMin = 6 * 60 + 30)
+        s.setDndSchedule(sched)
+        assertEquals("01" + "01" + "01" + "17000000" + "00000000" + "06000000" + "1e000000", sim.settings[Ops.DND_SCHEDULE])
+        assertEquals(sched, s.dndSchedule())
+    }
+
+    @Test fun simpleSwitchesAndIntervalRoundTrip() = bothReplyForms { sim, s ->
+        assertEquals(5, s.heartRateInterval())
+        s.setHeartRateInterval(10)
+        assertEquals("0101" + "58020000" + "00000000", sim.settings[Ops.HR_INTERVAL])
+        assertEquals(10, s.heartRateInterval())
+        s.setSleepMonitoring(false)
+        assertEquals(false, s.sleepMonitoring())
+        s.setWorkoutDetection(true)
+        assertEquals(true, s.workoutDetection())
+        s.setCallReminder(false)
+        assertEquals(false, s.callReminder())
+        s.setQuickGestures(true)
+        assertEquals(true, s.quickGestures())
+        s.setWakeOnWristRaise(false)
+        assertEquals("00", sim.settings[Ops.WAKE_ON_WRIST_RAISE])
+        assertEquals(false, s.wakeOnWristRaise())
+    }
+
+    @Test fun writeOnlySettingsUseNothingXLayouts() = bothReplyForms { sim, s ->
+        s.setTimeFormat(twelveHour = true)
+        s.setGoals(Payloads.Goals(10_000, 8_000, 500))
+        assertEquals("01", sim.settings[Ops.TIME_FORMAT])
+        assertEquals("00002710" + "00001f40" + "000001f4" + "000005a0" + "0000001e" + "0c" + "010101010101", sim.settings[Ops.GOALS_SET])
+        assertEquals(87, s.battery().level)
+    }
+
+    @Test fun unansweredSettingsReadTimesOutQuickly() = runBlocking {
+        val sim = SimWatch()
+        val s = Session(sim, timeoutMs = 500)
+        s.pair()
+        sim.withhold += Ops.HEALTH_PARAMS_REPLY
+        val e = assertFailsWith<java.util.concurrent.TimeoutException> { s.healthAlerts() }
+        assertEquals("no HEALTH_PARAMS_REPLY reply to HEALTH_PARAMS", e.message)
+        // The next read still works.
+        assertEquals(true, s.callReminder())
     }
 
     @Test fun crownShortcutRoundTrips() = runBlocking {

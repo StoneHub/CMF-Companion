@@ -2,6 +2,7 @@ package dev.cmfopen.companion.ui
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -28,29 +30,33 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.cmfopen.companion.CompanionApp
 import dev.cmfopen.companion.Prefs
-import dev.cmfopen.companion.WatchSettings.Item
+import dev.cmfopen.companion.WatchManager.Phase
+import dev.cmfopen.companion.WatchSettings
 import dev.cmfopen.protocol.Payloads
 
-// Watch settings whose encodings come from Gadgetbridge's CMF Watch Pro support. Each one is sent
-// only once it is set here (see WatchSettings); "not set" rows show no selection.
+// Watch settings, read from the watch and written only when changed (see WatchSettings). Layouts
+// come from the Nothing X app; a null value means the watch didn't answer ("unknown").
 
-private const val UNSET_HINT = "Settings you pick are sent now and on every connect. Ones you haven't picked stay as the watch has them."
+// -- shared pieces -----------------------------------------------------------------
 
-/** A label and a row of chips; [selected] null means not set in Companion. */
+private val ON_OFF = listOf(true to "On", false to "Off")
+
+private fun <T> withCurrent(options: List<Pair<T, String>>, current: T?, label: (T) -> String): List<Pair<T, String>> =
+    if (current == null || options.any { it.first == current }) options else options + (current to label(current))
+
+/** A label and a row of chips. [selected] null = unknown (no chip selected). */
 @Composable
-private fun <T> ChoiceRow(label: String, options: List<Pair<T, String>>, selected: T?, help: String? = null, onSelect: (T) -> Unit) {
+private fun <T> ChoiceRow(label: String, options: List<Pair<T, String>>, selected: T?, enabled: Boolean, help: String? = null, onSelect: (T) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Text(label)
+        Text(if (selected == null) "$label · unknown" else label)
         if (help != null) Hint(help)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (value, text) ->
-                FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(text) })
+                FilterChip(selected = value == selected, enabled = enabled, onClick = { onSelect(value) }, label = { Text(text) })
             }
         }
     }
 }
-
-private val ON_OFF = listOf(true to "On", false to "Off")
 
 private fun hhmm(min: Int) = "%02d:%02d".format(min / 60, min % 60)
 
@@ -63,15 +69,47 @@ private fun parseHhmm(s: String): Int? {
 }
 
 @Composable
-private fun NumberField(label: String, value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+private fun NumberField(label: String, value: String, enabled: Boolean, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(6)) },
         label = { Text(label) },
         singleLine = true,
+        enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = modifier,
+        modifier = Modifier.fillMaxWidth(),
     )
+}
+
+@Composable
+private fun TimeFields(fromLabel: String, from: String, toLabel: String, to: String, enabled: Boolean, onFrom: (String) -> Unit, onTo: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(from, onFrom, label = { Text(fromLabel) }, singleLine = true, enabled = enabled, modifier = Modifier.weight(1f))
+        OutlinedTextField(to, onTo, label = { Text(toLabel) }, singleLine = true, enabled = enabled, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Connection state, read status and a Refresh button, shown at the top of a settings group. */
+@Composable
+private fun ReadStatus(st: WatchSettings.State, connected: Boolean, onRefresh: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Hint(
+            when {
+                !connected -> "Connect the watch to change these."
+                st.reading -> "Reading from the watch…"
+                else -> "As the watch reports them. \"Unknown\" means it didn't answer; you can still set it."
+            },
+        )
+        Box(Modifier.weight(1f))
+        TextButton(enabled = connected && !st.reading, onClick = onRefresh) { Text("Refresh") }
+    }
+    st.note?.let { Hint(it) }
+}
+
+@Composable
+private fun connectedNow(): Boolean {
+    val watchState by CompanionApp.instance.watch.state.collectAsStateWithLifecycle()
+    return watchState.phase == Phase.CONNECTED
 }
 
 // -- health tab ------------------------------------------------------------------
@@ -79,118 +117,109 @@ private fun NumberField(label: String, value: String, modifier: Modifier = Modif
 @Composable
 fun WatchHealthSettingsSections() {
     val app = CompanionApp.instance
-    val prefs = app.prefs
     val settings = app.watch.settings
-    val version by prefs.version.collectAsStateWithLifecycle()
+    val st by settings.state.collectAsStateWithLifecycle()
+    val connected = connectedNow()
+    LaunchedEffect(connected) { if (connected) settings.refreshHealth() }
+    val v = st.values
 
     Section("Watch health monitoring") {
-        if (version < 0) return@Section // recompose on settings changes
-        Hint(UNSET_HINT)
-        ChoiceRow("Heart rate (all day)", ON_OFF, prefs.heartRateMonitoring, "Smart monitoring in the background.") {
-            prefs.heartRateMonitoring = it
-            settings.push(Item.HEART_RATE)
-        }
-        ChoiceRow("Blood oxygen (all day)", ON_OFF, prefs.spo2Monitoring) {
-            prefs.spo2Monitoring = it
-            settings.push(Item.SPO2)
-        }
-        ChoiceRow("Stress", ON_OFF, prefs.stressMonitoring) {
-            prefs.stressMonitoring = it
-            settings.push(Item.STRESS)
-        }
+        ReadStatus(st, connected) { settings.refreshHealth() }
+        ChoiceRow("Heart rate (all day)", ON_OFF, v.heartRate, connected) { settings.setHealthSwitch(Payloads.Monitor.HEART_RATE, it) }
+        ChoiceRow(
+            "Measure heart rate every",
+            withCurrent(Payloads.HR_INTERVALS_MIN.map { it to "$it min" }, v.hrIntervalMin) { "$it min" },
+            v.hrIntervalMin,
+            connected,
+        ) { settings.setHeartRateInterval(it) }
+        ChoiceRow("Blood oxygen (all day)", ON_OFF, v.spo2, connected) { settings.setHealthSwitch(Payloads.Monitor.SPO2, it) }
+        ChoiceRow("Stress (all day)", ON_OFF, v.stress, connected) { settings.setHealthSwitch(Payloads.Monitor.STRESS, it) }
+        ChoiceRow("Sleep monitoring", ON_OFF, v.sleep, connected) { settings.setSleepMonitoring(it) }
     }
 
     Section("Watch health alerts") {
-        if (version < 0) return@Section
-        val alerts = prefs.healthAlerts
-        Hint("The four alerts are sent together. Once you pick one, any you haven't picked are sent as off.")
-        fun update(change: (Payloads.HealthAlerts) -> Payloads.HealthAlerts) {
-            prefs.healthAlerts = change(alerts ?: Payloads.HealthAlerts())
-            settings.push(Item.HEALTH_ALERTS)
-        }
-        ChoiceRow("High heart rate", listOf(0 to "Off") + (100..150 step 10).map { it to "$it" }, alerts?.hrHigh) { v -> update { it.copy(hrHigh = v) } }
-        ChoiceRow("High heart rate during activity", listOf(0 to "Off") + (155..205 step 10).map { it to "$it" }, alerts?.hrActiveHigh) { v -> update { it.copy(hrActiveHigh = v) } }
-        ChoiceRow("Low heart rate", listOf(0 to "Off", 40 to "40", 45 to "45", 50 to "50"), alerts?.hrLow) { v -> update { it.copy(hrLow = v) } }
-        ChoiceRow("Low blood oxygen (%)", listOf(0 to "Off", 80 to "80", 85 to "85", 90 to "90"), alerts?.spo2Low) { v -> update { it.copy(spo2Low = v) } }
+        val a = v.alerts
+        Hint("The alerts are sent together. If they couldn't be read, ones you haven't picked are sent as off.")
+        fun set(change: (Payloads.HealthAlerts) -> Payloads.HealthAlerts) = settings.setAlerts(change(a ?: Payloads.HealthAlerts()))
+        fun opts(values: List<Int>, current: Int?) = withCurrent(listOf(0 to "Off") + values.map { it to "$it" }, current) { "$it" }
+        ChoiceRow("High heart rate", opts((100..150 step 10).toList(), a?.hrHigh), a?.hrHigh, connected) { x -> set { it.copy(hrHigh = x) } }
+        ChoiceRow("High heart rate during activity", opts((155..205 step 10).toList(), a?.hrActiveHigh), a?.hrActiveHigh, connected) { x -> set { it.copy(hrActiveHigh = x) } }
+        ChoiceRow("Low heart rate", opts(listOf(40, 45, 50), a?.hrLow), a?.hrLow, connected) { x -> set { it.copy(hrLow = x) } }
+        ChoiceRow("Low blood oxygen (%)", opts(listOf(80, 85, 90), a?.spo2Low), a?.spo2Low, connected) { x -> set { it.copy(spo2Low = x) } }
+        ChoiceRow("High stress", ON_OFF, a?.stress, connected) { x -> set { it.copy(stress = x) } }
     }
 
     Section("Watch reminders") {
-        if (version < 0) return@Section
-        ReminderEditor("Water reminder", prefs.waterReminder) {
-            prefs.waterReminder = it
-            settings.push(Item.WATER_REMINDER)
-        }
+        ReminderEditor("Water reminder", v.water, connected) { settings.setWaterReminder(it) }
         HorizontalDivider()
-        ReminderEditor("Stand reminder", prefs.standReminder) {
-            prefs.standReminder = it
-            settings.push(Item.STAND_REMINDER)
-        }
+        ReminderEditor("Stand reminder", v.stand, connected) { settings.setStandReminder(it) }
     }
 
     Section("Daily goals on the watch") {
-        if (version < 0) return@Section
-        GoalsEditor(prefs.goals) {
-            prefs.goals = it
-            settings.push(Item.GOALS)
-        }
+        GoalsEditor(app.prefs.goals, connected) { settings.setGoals(it) }
     }
 }
 
 @Composable
-private fun ReminderEditor(title: String, current: Payloads.Reminder?, onSave: (Payloads.Reminder) -> Unit) {
+private fun ReminderEditor(title: String, current: Payloads.Reminder?, connected: Boolean, onSave: (Payloads.Reminder) -> Unit) {
     val start = current ?: Payloads.Reminder(enabled = false)
     var on by remember(current) { mutableStateOf(current?.enabled) }
     var interval by remember(current) { mutableStateOf(start.intervalMin.toString()) }
     var quiet by remember(current) { mutableStateOf(start.quiet) }
     var quietStart by remember(current) { mutableStateOf(hhmm(start.quietStartMin)) }
     var quietEnd by remember(current) { mutableStateOf(hhmm(start.quietEndMin)) }
+    var activeStart by remember(current) { mutableStateOf(hhmm(start.activeStartMin)) }
+    var activeEnd by remember(current) { mutableStateOf(hhmm(start.activeEndMin)) }
     var error by remember(current) { mutableStateOf<String?>(null) }
 
-    ChoiceRow(title, ON_OFF, on) { on = it }
-    NumberField("Every (minutes, up to ${Payloads.REMINDER_INTERVAL_MAX})", interval, Modifier.fillMaxWidth()) { interval = it }
-    ToggleRow("Quiet hours", quiet, "No reminders between these times.") { quiet = it }
-    if (quiet) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(quietStart, { quietStart = it }, label = { Text("From (HH:MM)") }, singleLine = true, modifier = Modifier.weight(1f))
-            OutlinedTextField(quietEnd, { quietEnd = it }, label = { Text("To (HH:MM)") }, singleLine = true, modifier = Modifier.weight(1f))
-        }
-    }
-    OutlinedButton(onClick = {
+    ChoiceRow(title, ON_OFF, on, connected) { on = it }
+    NumberField("Every (minutes, up to $REMINDER_MAX_MIN)", interval, connected) { interval = it }
+    TimeFields("Active from", activeStart, "Until", activeEnd, connected, { activeStart = it }, { activeEnd = it })
+    ToggleRow("Lunch break", quiet, "No reminders between these times.") { quiet = it }
+    if (quiet) TimeFields("From (HH:MM)", quietStart, "To (HH:MM)", quietEnd, connected, { quietStart = it }, { quietEnd = it })
+    OutlinedButton(enabled = connected, onClick = {
         val enabled = on
         val min = interval.toIntOrNull()
-        val qs = parseHhmm(quietStart)
-        val qe = parseHhmm(quietEnd)
+        val times = listOf(quietStart, quietEnd, activeStart, activeEnd).map(::parseHhmm)
         error = when {
             enabled == null -> "Pick On or Off first."
-            min == null || min !in 0..Payloads.REMINDER_INTERVAL_MAX -> "Minutes must be 0 to ${Payloads.REMINDER_INTERVAL_MAX}."
-            quiet && (qs == null || qe == null) -> "Quiet hours must look like 22:00."
+            min == null || min !in 1..REMINDER_MAX_MIN -> "Minutes must be 1 to $REMINDER_MAX_MIN."
+            times.any { it == null } -> "Times must look like 08:00."
             else -> null
         }
         if (error == null && enabled != null && min != null) {
-            onSave(Payloads.Reminder(enabled, min, quiet, qs ?: start.quietStartMin, qe ?: start.quietEndMin))
+            onSave(Payloads.Reminder(enabled, min, quiet, times[0]!!, times[1]!!, times[2]!!, times[3]!!))
         }
     }) { Text("Send ${title.lowercase()}") }
     error?.let { Hint(it) }
 }
 
+/** Gadgetbridge's limit for the older reminder protocol; Nothing X's own limit isn't known. */
+private const val REMINDER_MAX_MIN = 180
+
 @Composable
-private fun GoalsEditor(current: Payloads.Goals?, onSave: (Payloads.Goals) -> Unit) {
+private fun GoalsEditor(current: Payloads.Goals?, connected: Boolean, onSave: (Payloads.Goals) -> Unit) {
     var steps by remember(current) { mutableStateOf(current?.steps?.toString() ?: "") }
     var distance by remember(current) { mutableStateOf(current?.distanceM?.toString() ?: "") }
     var calories by remember(current) { mutableStateOf(current?.calories?.toString() ?: "") }
+    var active by remember(current) { mutableStateOf(current?.activeMinutes?.toString() ?: "30") }
     var error by remember(current) { mutableStateOf<String?>(null) }
 
-    if (current == null) Hint("Not set from Companion; the watch keeps its own goals.")
-    NumberField("Steps", steps, Modifier.fillMaxWidth()) { steps = it }
-    NumberField("Distance (metres)", distance, Modifier.fillMaxWidth()) { distance = it }
-    NumberField("Calories (kcal)", calories, Modifier.fillMaxWidth()) { calories = it }
-    OutlinedButton(onClick = {
-        val g = listOf(steps, distance, calories).map { it.toIntOrNull() }
-        if (g.any { it == null || it !in 1..Payloads.GOAL_MAX }) {
-            error = "Each goal must be 1 to ${Payloads.GOAL_MAX}."
+    Hint(
+        if (current == null) "The watch can't report its goals. Nothing has been sent from Companion yet."
+        else "The watch can't report its goals; these are what Companion last sent.",
+    )
+    NumberField("Steps", steps, connected) { steps = it }
+    NumberField("Distance (metres)", distance, connected) { distance = it }
+    NumberField("Calories (kcal)", calories, connected) { calories = it }
+    NumberField("Active minutes", active, connected) { active = it }
+    OutlinedButton(enabled = connected, onClick = {
+        val g = listOf(steps, distance, calories, active).map { it.toIntOrNull() }
+        if (g.any { it == null || it <= 0 }) {
+            error = "Each goal must be more than 0."
         } else {
             error = null
-            onSave(Payloads.Goals(g[0]!!, g[1]!!, g[2]!!))
+            onSave(Payloads.Goals(g[0]!!, g[1]!!, g[2]!!, g[3]!!, standHours = current?.standHours ?: 12))
         }
     }) { Text("Send goals") }
     error?.let { Hint(it) }
@@ -203,25 +232,56 @@ fun WatchDisplaySettingsSection() {
     val app = CompanionApp.instance
     val prefs = app.prefs
     val settings = app.watch.settings
+    val st by settings.state.collectAsStateWithLifecycle()
     val version by prefs.version.collectAsStateWithLifecycle()
+    val connected = connectedNow()
+    // Reads everything on this tab, including alarms, the crown and gestures.
+    LaunchedEffect(connected) { if (connected) settings.refreshWatch() }
+    val v = st.values
 
     Section("Watch settings") {
-        if (version < 0) return@Section
-        Hint(UNSET_HINT)
-        ChoiceRow("Raise wrist to wake", ON_OFF, prefs.wakeOnWristRaise) {
-            prefs.wakeOnWristRaise = it
-            settings.push(Item.WRIST_RAISE)
-        }
+        ReadStatus(st, connected) { settings.refreshWatch() }
+        ChoiceRow("Raise wrist to wake", ON_OFF, v.wristRaise, connected) { settings.setWristRaise(it) }
         val phone = if (settings.phoneUses24Hour()) "24-hour" else "12-hour"
         ChoiceRow(
             "Time format",
             listOf(Prefs.TimeFormat.PHONE to "Same as phone ($phone)", Prefs.TimeFormat.H12 to "12-hour", Prefs.TimeFormat.H24 to "24-hour"),
-            prefs.timeFormat,
-        ) {
-            prefs.timeFormat = it
-            settings.push(Item.TIME_FORMAT)
-        }
+            if (version >= 0) prefs.timeFormat else null,
+            connected,
+            help = "The watch can't report this; the choice shown is what Companion last sent.",
+        ) { settings.setTimeFormat(it) }
+        ChoiceRow("Workout auto-detection", ON_OFF, v.workoutDetection, connected) { settings.setWorkoutDetection(it) }
+        ChoiceRow("Vibrate for incoming calls", ON_OFF, v.callReminder, connected) { settings.setCallReminder(it) }
+        HorizontalDivider()
+        ChoiceRow("Do not disturb", ON_OFF, v.dnd, connected) { settings.setDnd(it) }
+        DndScheduleEditor(v.dndSchedule, v.dnd, connected) { settings.setDndSchedule(it) }
     }
+}
+
+@Composable
+private fun DndScheduleEditor(current: Payloads.DndSchedule?, dndOn: Boolean?, connected: Boolean, onSave: (Payloads.DndSchedule) -> Unit) {
+    val start = current ?: Payloads.DndSchedule(alwaysOn = dndOn ?: false, scheduled = false)
+    var scheduled by remember(current) { mutableStateOf(current?.scheduled) }
+    var from by remember(current) { mutableStateOf(hhmm(start.startMin)) }
+    var to by remember(current) { mutableStateOf(hhmm(start.endMin)) }
+    var error by remember(current) { mutableStateOf<String?>(null) }
+
+    ChoiceRow("Scheduled do not disturb", ON_OFF, scheduled, connected) { scheduled = it }
+    TimeFields("From (HH:MM)", from, "To (HH:MM)", to, connected, { from = it }, { to = it })
+    OutlinedButton(enabled = connected, onClick = {
+        val s = scheduled
+        val a = parseHhmm(from)
+        val b = parseHhmm(to)
+        error = when {
+            s == null -> "Pick On or Off first."
+            a == null || b == null -> "Times must look like 22:00."
+            else -> null
+        }
+        if (error == null && s != null && a != null && b != null) {
+            onSave(Payloads.DndSchedule(alwaysOn = current?.alwaysOn ?: dndOn ?: false, scheduled = s, startMin = a, endMin = b))
+        }
+    }) { Text("Send schedule") }
+    error?.let { Hint(it) }
 }
 
 private val DAYS = listOf(
@@ -229,26 +289,32 @@ private val DAYS = listOf(
     Payloads.Days.FRI to "F", Payloads.Days.SAT to "S", Payloads.Days.SUN to "S",
 )
 
-/** Editable copy of one alarm; the time is text until it is sent. */
+/** Editable copy of one alarm; the time and snooze are text until sent. */
 private class AlarmDraft(a: Payloads.Alarm) {
     var time by mutableStateOf(hhmm(a.hour * 60 + a.minute))
     var enabled by mutableStateOf(a.enabled)
     var days by mutableIntStateOf(a.days)
     var label by mutableStateOf(a.label)
+    var snooze by mutableStateOf(a.snooze)
+    var snoozeMin by mutableStateOf(a.snoozeMin.toString())
 }
 
 @Composable
 fun WatchAlarmsSection() {
-    val app = CompanionApp.instance
-    val prefs = app.prefs
-    val settings = app.watch.settings
-    val drafts = remember { mutableStateListOf<AlarmDraft>().apply { addAll((prefs.alarms ?: emptyList()).map(::AlarmDraft)) } }
-    var note by remember { mutableStateOf<String?>(null) }
+    val settings = CompanionApp.instance.watch.settings
+    val st by settings.state.collectAsStateWithLifecycle()
+    val connected = connectedNow()
+    val current = st.values.alarms
+    val drafts = remember(current) { mutableStateListOf<AlarmDraft>().apply { addAll((current ?: emptyList()).map(::AlarmDraft)) } }
+    var note by remember(current) { mutableStateOf<String?>(null) }
 
     Section("Alarms") {
         Hint(
-            "Sending replaces every alarm on the watch, including ones set on the watch itself. " +
-                "Alarms are only sent when you tap Send, never on connect.",
+            when {
+                st.reading -> "Reading alarms from the watch…"
+                current == null -> "Couldn't read the watch's alarms. Sending replaces every alarm on it."
+                else -> "These are the watch's alarms. Send replaces the whole list on the watch."
+            },
         )
         drafts.forEachIndexed { i, d ->
             if (i > 0) HorizontalDivider()
@@ -265,31 +331,32 @@ fun WatchAlarmsSection() {
             Hint(if (d.days == Payloads.Days.ONCE) "No days picked: rings once." else "Repeats on the days picked.")
             OutlinedTextField(
                 d.label,
-                { d.label = it.take(Payloads.ALARM_LABEL_MAX) },
-                label = { Text("Label (up to ${Payloads.ALARM_LABEL_MAX} letters)") },
+                { d.label = it.take(Payloads.ALARM_LABEL_CHARS) },
+                label = { Text("Label") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            ToggleRow("Snooze", d.snooze) { d.snooze = it }
+            if (d.snooze) NumberField("Snooze minutes", d.snoozeMin, true) { d.snoozeMin = it }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = drafts.size < Payloads.ALARMS_MAX, onClick = {
-                drafts += AlarmDraft(Payloads.Alarm(7, 0))
-            }) { Text("Add alarm") }
-            OutlinedButton(onClick = {
-                val parsed = drafts.map { parseHhmm(it.time) }
-                if (parsed.any { it == null }) {
-                    note = "Each time must look like 07:30."
-                    return@OutlinedButton
+            OutlinedButton(enabled = drafts.size < Payloads.ALARMS_MAX, onClick = { drafts += AlarmDraft(Payloads.Alarm(7, 0)) }) { Text("Add alarm") }
+            OutlinedButton(enabled = connected, onClick = {
+                val times = drafts.map { parseHhmm(it.time) }
+                val snoozes = drafts.map { if (it.snooze) it.snoozeMin.toIntOrNull() else 10 }
+                note = when {
+                    times.any { it == null } -> "Each time must look like 07:30."
+                    snoozes.any { it == null || it !in 1..60 } -> "Snooze minutes must be 1 to 60."
+                    else -> null
                 }
-                val list = drafts.mapIndexed { i, d ->
-                    val m = parsed[i]!!
-                    Payloads.Alarm(m / 60, m % 60, d.enabled, d.days, d.label.trim())
-                }
-                prefs.alarms = list
-                settings.push(Item.ALARMS)
-                note = if (app.watch.connected) "Sending ${list.size} alarm(s)." else "Saved. Connect the watch and tap Send again."
+                if (note != null) return@OutlinedButton
+                settings.setAlarms(drafts.mapIndexed { i, d ->
+                    val m = times[i]!!
+                    Payloads.Alarm(m / 60, m % 60, d.enabled, d.days, d.label.trim(), d.snooze, snoozes[i]!!)
+                })
             }) { Text("Send alarms") }
         }
+        if (!connected) Hint("Connect the watch to send alarms.")
         note?.let { Hint(it) }
     }
 }

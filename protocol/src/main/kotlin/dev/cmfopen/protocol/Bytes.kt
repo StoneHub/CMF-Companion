@@ -27,6 +27,12 @@ object Bytes {
     fun u32be(v: Int) = u32be(v.toLong() and 0xFFFFFFFFL)
     fun u32le(v: Long) = byteArrayOf(v.toByte(), (v ushr 8).toByte(), (v ushr 16).toByte(), (v ushr 24).toByte())
 
+    fun u16le(v: Int) = byteArrayOf(v.toByte(), (v ushr 8).toByte())
+    fun u32le(v: Int) = u32le(v.toLong() and 0xFFFFFFFFL)
+
+    fun readU16le(b: ByteArray, at: Int) = (b[at].toInt() and 0xFF) or ((b[at + 1].toInt() and 0xFF) shl 8)
+    fun readU32le(b: ByteArray, at: Int): Long = (0..3).sumOf { (b[at + it].toLong() and 0xFF) shl (8 * it) }
+
     fun readU16be(b: ByteArray, at: Int) = ((b[at].toInt() and 0xFF) shl 8) or (b[at + 1].toInt() and 0xFF)
     fun readU32be(b: ByteArray, at: Int): Long =
         ((b[at].toLong() and 0xFF) shl 24) or ((b[at + 1].toLong() and 0xFF) shl 16) or

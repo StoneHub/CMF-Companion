@@ -154,42 +154,104 @@ object Payloads {
     fun parseWeatherCity(p: ByteArray) = Bytes.str(p.copyOfRange(111, 143))
 
     // -- watch settings -----------------------------------------------------------
-    // Byte layouts ported from Gadgetbridge's CMF Watch Pro support (CmfPreferences.java and
-    // CmfWatchProSupport.onSetAlarms). Unverified on the Watch 3 Pro.
+    // Layouts from the Nothing X app's code for the D399 (Watch 3 Pro) at firmware 1.0.1.77 (static
+    // analysis, unverified on the wire); where Gadgetbridge differs, Nothing X wins. FFFF:90xx
+    // settings lead with 01 to set and 00 to read. A reply may or may not still carry that leading
+    // 01 (Nothing X's dispatcher strips it before parsing), so every parser accepts both.
 
-    /** Monitor types for HEART_MONITORING_ENABLED_SET (009B:0001). */
+    /** Read request for the FFFF:90xx settings and the 0062/0063/0099 gets. */
+    val SETTING_GET = byteArrayOf(0)
+
+    /** [p] without a leading 01 when it is one byte longer than [bodySize]. */
+    private fun body(p: ByteArray, bodySize: Int): ByteArray =
+        if (p.size == bodySize + 1 && p.u8(0) == 1) p.copyOfRange(1, p.size) else p
+
+    /** A FFFF:90xx on/off setting: `01 <on>` (sleep monitoring, workout detection, call reminder, quick gestures). */
+    fun switchSet(on: Boolean) = byteArrayOf(1, if (on) 1 else 0)
+
+    /** An on/off reply, `<on>` or `01 <on>`: the last byte. Null if empty. */
+    fun parseSwitch(p: ByteArray): Boolean? = if (p.isEmpty()) null else p.u8(p.size - 1) != 0
+
+    /** Health switch types for HEALTH_SWITCH (009B). */
     object Monitor {
-        /** Gadgetbridge calls this "smart" heart-rate monitoring (its only non-off interval). */
         const val HEART_RATE = 0x01
         const val SPO2 = 0x02
+        const val SPORT = 0x03
         const val STRESS = 0x04
     }
 
-    /** HEART_MONITORING_ENABLED_SET (009B:0001): `<type> <on>`. */
-    fun monitoring(type: Int, on: Boolean) = byteArrayOf(type.toByte(), if (on) 1 else 0)
+    /** HEALTH_SWITCH (009B:0001): `<type> <on>`. */
+    fun healthSwitch(type: Int, on: Boolean) = byteArrayOf(type.toByte(), if (on) 1 else 0)
 
-    /**
-     * Alert thresholds in bpm / %. 0 turns that alert off. Gadgetbridge offers low 40/45/50,
-     * high 100..150, active high 155..205 and SpO2 low 80/85/90.
-     */
-    data class HealthAlerts(val hrLow: Int = 0, val hrHigh: Int = 0, val hrActiveHigh: Int = 0, val spo2Low: Int = 0) {
-        val anyOn get() = hrLow != 0 || hrHigh != 0 || hrActiveHigh != 0 || spo2Low != 0
+    /** HEALTH_SWITCH_GET (009B:0002): `<type>`. */
+    fun healthSwitchGet(type: Int) = byteArrayOf(type.toByte())
+
+    /** Reply to [healthSwitchGet]: `<on>`, `<type> <on>` or `01 <type> <on>`. Null if it names another type. */
+    fun parseHealthSwitch(p: ByteArray, type: Int): Boolean? = when {
+        p.isEmpty() -> null
+        p.size == 1 -> p.u8(0) != 0
+        p.u8(p.size - 2) != type -> null
+        else -> p.u8(p.size - 1) != 0
     }
 
     /**
-     * HEART_MONITORING_ALERTS (FFFF:9059). All alerts off is the single byte `00`. Otherwise 9 bytes:
-     * `01`, HR low, HR high (FF = off), HR active high (FF = off), SpO2 low, then 4 bytes Gadgetbridge
-     * sends as 00 without knowing what they are.
+     * Alerts. 0 means off for every threshold (on the wire, off is 0 for a low and FF for a high).
+     * Nothing X offers the same values as before: low 40/45/50, high 100..150, active high 155..205,
+     * SpO2 low 80/85/90.
+     */
+    data class HealthAlerts(
+        val hrLow: Int = 0,
+        val hrHigh: Int = 0,
+        val hrActiveHigh: Int = 0,
+        val spo2Low: Int = 0,
+        val stress: Boolean = false,
+    )
+
+    private const val STRESS_ALERT_ON = 0x50
+
+    /**
+     * HEALTH_PARAMS (FFFF:9059), always 9 bytes, even with every alert off:
+     * `01`, HR low, HR high (FF = off), HR active high (FF = off), SpO2 low, stress (50 on / FF off), `00 00 00`.
      */
     fun healthAlerts(a: HealthAlerts): ByteArray {
-        if (!a.anyOn) return byteArrayOf(0)
-        fun orOff(v: Int) = (if (v != 0) v else 0xFF).toByte()
-        return byteArrayOf(1, a.hrLow.toByte(), orOff(a.hrHigh), orOff(a.hrActiveHigh), a.spo2Low.toByte(), 0, 0, 0, 0)
+        fun high(v: Int) = (if (v == 0) 0xFF else v).toByte()
+        return byteArrayOf(
+            1, a.hrLow.toByte(), high(a.hrHigh), high(a.hrActiveHigh), a.spo2Low.toByte(),
+            (if (a.stress) STRESS_ALERT_ON else 0xFF).toByte(), 0, 0, 0,
+        )
+    }
+
+    /** HEALTH_PARAMS_REPLY (FFFF:A059): the 9-byte set layout, with or without its leading 01. */
+    fun parseHealthAlerts(p: ByteArray): HealthAlerts? {
+        val b = body(p, 8)
+        if (b.size < 5) return null
+        fun high(i: Int) = b.u8(i).let { if (it == 0xFF) 0 else it }
+        val stress = b.u8(4)
+        return HealthAlerts(b.u8(0), high(1), high(2), b.u8(3), stress != 0xFF && stress != 0)
+    }
+
+    /** Heart-rate measuring intervals Nothing X offers, in minutes. */
+    val HR_INTERVALS_MIN = listOf(1, 3, 5, 10)
+
+    /** HR_INTERVAL (FFFF:908C), 10 bytes: `01 01` (set, heart rate), seconds LE32, `00 00 00 00`. */
+    fun heartRateInterval(minutes: Int): ByteArray {
+        require(minutes > 0) { "interval must be positive" }
+        return Bytes.concat(byteArrayOf(1, 1), Bytes.u32le(minutes * 60), ByteArray(4))
+    }
+
+    /** HR_INTERVAL read: `00 01` (heart rate). */
+    val HR_INTERVAL_GET = byteArrayOf(0, 1)
+
+    /** HR_INTERVAL_REPLY (FFFF:A08C): `[01] 01 <seconds LE32> ...` -> minutes, or null. */
+    fun parseHeartRateInterval(p: ByteArray): Int? {
+        val b = body(p, 9)
+        if (b.size < 5 || b.u8(0) != 1) return null
+        return (Bytes.readU32le(b, 1) / 60).toInt()
     }
 
     /**
-     * A water or stand reminder. [intervalMin] must be 0..180 (Gadgetbridge refuses anything else).
-     * The quiet window is local minutes after midnight; Gadgetbridge defaults it to 12:00-14:00.
+     * A stand or water reminder. Times are minutes after midnight. [quiet] is Nothing X's "lunch DND"
+     * (default 12:00-14:00); the active window is when reminders run at all (default 08:00-20:00).
      */
     data class Reminder(
         val enabled: Boolean,
@@ -197,49 +259,81 @@ object Payloads {
         val quiet: Boolean = false,
         val quietStartMin: Int = 12 * 60,
         val quietEndMin: Int = 14 * 60,
+        val activeStartMin: Int = 8 * 60,
+        val activeEndMin: Int = 20 * 60,
     )
 
-    const val REMINDER_INTERVAL_MAX = 180
-
     /**
-     * WATER_REMINDER_SET (0061:0001) and STANDING_REMINDER_SET (0060:0001), 11 bytes big-endian:
-     * on u8, interval minutes u16, quiet start u32, quiet end u32 (seconds after midnight). The quiet
-     * times are 0 unless the reminder and its quiet window are both on.
+     * STAND_REMINDER (FFFF:90E0) and WATER_REMINDER (FFFF:90E1), protocol V2, 21 bytes little-endian:
+     * `01`, on, quiet on, interval minutes LE16, quiet start LE32, quiet end LE32, active start LE32,
+     * active end LE32 (times in seconds after midnight).
      */
     fun reminder(r: Reminder): ByteArray {
-        require(r.intervalMin in 0..REMINDER_INTERVAL_MAX) { "reminder interval must be 0..$REMINDER_INTERVAL_MAX minutes" }
-        val withQuiet = r.enabled && r.quiet
+        require(r.intervalMin in 0..0xFFFF) { "bad reminder interval" }
         return Bytes.concat(
-            byteArrayOf(if (r.enabled) 1 else 0),
-            Bytes.u16be(r.intervalMin),
-            Bytes.u32be(if (withQuiet) r.quietStartMin * 60 else 0),
-            Bytes.u32be(if (withQuiet) r.quietEndMin * 60 else 0),
+            byteArrayOf(1, if (r.enabled) 1 else 0, if (r.quiet) 1 else 0),
+            Bytes.u16le(r.intervalMin),
+            Bytes.u32le(r.quietStartMin * 60), Bytes.u32le(r.quietEndMin * 60),
+            Bytes.u32le(r.activeStartMin * 60), Bytes.u32le(r.activeEndMin * 60),
         )
     }
 
-    /** WAKE_ON_WRIST_RAISE (0062:0001): one byte. */
-    fun wakeOnWristRaise(on: Boolean) = byteArrayOf(if (on) 1 else 0)
+    /** STAND/WATER_REMINDER_REPLY: the 20-byte body (offsets 0, 1, 2, 4, 8, 12, 16), with or without a leading 01. */
+    fun parseReminder(p: ByteArray): Reminder? {
+        val b = body(p, 20)
+        if (b.size < 20) return null
+        fun min(at: Int) = (Bytes.readU32le(b, at) / 60).toInt()
+        return Reminder(b.u8(0) != 0, Bytes.readU16le(b, 2), b.u8(1) != 0, min(4), min(8), min(12), min(16))
+    }
+
+    /** WAKE_ON_WRIST_RAISE (0062:0001) and DND (0099:0001): one byte. */
+    fun onOff(on: Boolean) = byteArrayOf(if (on) 1 else 0)
 
     /** TIME_FORMAT (005F:0001): one byte, 00 = 24-hour, 01 = 12-hour. */
     fun timeFormat(twelveHour: Boolean) = byteArrayOf(if (twelveHour) 1 else 0)
 
-    data class Goals(val steps: Int, val distanceM: Int, val calories: Int)
-
-    /** Gadgetbridge writes each goal as a 16-bit field, so this is the largest any goal can be. */
-    const val GOAL_MAX = 0xFFFF
+    /** Daily goals. Nothing X's defaults: 4000 steps, 200 kcal, 30 active minutes, 12 stand hours. */
+    data class Goals(val steps: Int, val distanceM: Int, val calories: Int, val activeMinutes: Int = 30, val standHours: Int = 12)
 
     /**
-     * GOALS_SET (005E:0001), 10 bytes big-endian: `00 00`, steps u16, `00 00`, distance metres u16,
-     * calories u16. Gadgetbridge marks the `00 00` pairs as unknown and refuses goals of 0.
+     * GOALS_SET (005E:0001), 27 bytes big-endian: steps u32, distance metres u32, calories u32,
+     * 1440 u32 (minutes per day), active minutes u32, stand hours u8, then six goal-enabled flags,
+     * all 01 as Nothing X sends them (which flag is which goal is not known).
      */
     fun goals(g: Goals): ByteArray {
-        for ((name, v) in listOf("steps" to g.steps, "distance" to g.distanceM, "calories" to g.calories)) {
-            require(v in 1..GOAL_MAX) { "$name goal must be 1..$GOAL_MAX" }
+        for ((name, v) in listOf("steps" to g.steps, "distance" to g.distanceM, "calories" to g.calories, "active minutes" to g.activeMinutes)) {
+            require(v > 0) { "$name goal must be positive" }
         }
-        return Bytes.concat(byteArrayOf(0, 0), Bytes.u16be(g.steps), byteArrayOf(0, 0), Bytes.u16be(g.distanceM), Bytes.u16be(g.calories))
+        require(g.standHours in 1..24) { "stand hours must be 1..24" }
+        return Bytes.concat(
+            Bytes.u32be(g.steps), Bytes.u32be(g.distanceM), Bytes.u32be(g.calories), Bytes.u32be(MINUTES_PER_DAY),
+            Bytes.u32be(g.activeMinutes), byteArrayOf(g.standHours.toByte()), ByteArray(6) { 1 },
+        )
     }
 
-    /** Repeat-day bits for [Alarm.days] (Gadgetbridge's Alarm constants). 0 = once. */
+    private const val MINUTES_PER_DAY = 1440
+
+    /** Do-not-disturb schedule; times are minutes after midnight. */
+    data class DndSchedule(val alwaysOn: Boolean, val scheduled: Boolean, val startMin: Int = 22 * 60, val endMin: Int = 7 * 60)
+
+    /**
+     * DND_SCHEDULE (FFFF:90A2), 19 bytes: `01`, always on, scheduled, start hour LE32, start minute
+     * LE32, end hour LE32, end minute LE32 (hours and minutes really are separate 32-bit fields).
+     */
+    fun dndSchedule(s: DndSchedule) = Bytes.concat(
+        byteArrayOf(1, if (s.alwaysOn) 1 else 0, if (s.scheduled) 1 else 0),
+        Bytes.u32le(s.startMin / 60), Bytes.u32le(s.startMin % 60), Bytes.u32le(s.endMin / 60), Bytes.u32le(s.endMin % 60),
+    )
+
+    /** DND_SCHEDULE_REPLY (FFFF:A0A2): the 18-byte body, with or without a leading 01. */
+    fun parseDndSchedule(p: ByteArray): DndSchedule? {
+        val b = body(p, 18)
+        if (b.size < 18) return null
+        fun v(at: Int) = Bytes.readU32le(b, at).toInt()
+        return DndSchedule(b.u8(0) != 0, b.u8(1) != 0, v(2) * 60 + v(6), v(10) * 60 + v(14))
+    }
+
+    /** Repeat-day bits for [Alarm.days]: Monday is bit 0. 0 = once. */
     object Days {
         const val MON = 1
         const val TUE = 2
@@ -252,32 +346,54 @@ object Payloads {
         const val EVERY_DAY = 0x7F
     }
 
-    data class Alarm(val hour: Int, val minute: Int, val enabled: Boolean = true, val days: Int = Days.ONCE, val label: String = "")
+    data class Alarm(
+        val hour: Int,
+        val minute: Int,
+        val enabled: Boolean = true,
+        val days: Int = Days.ONCE,
+        val label: String = "",
+        val snooze: Boolean = false,
+        val snoozeMin: Int = 10,
+    )
 
-    /** Gadgetbridge's slot count and label limit for the CMF Watch Pro. */
-    const val ALARMS_MAX = 5
-    const val ALARM_LABEL_MAX = 8
+    /** No limit found in Nothing X; ten is a conservative cap. */
+    const val ALARMS_MAX = 10
+    const val ALARM_LABEL_CHARS = 30
+    private const val ALARM_LABEL_BYTES = 32
+    private const val ALARM_RECORD = 41
 
     /**
-     * ALARMS_SET (0063:0001): the whole list, 40 bytes per alarm, big-endian:
-     * time u32 (seconds after midnight), index u8, on u8, repeat days u8, `FF`, 24 zero bytes, then the
-     * label (UTF-8, at most 8 bytes) right-aligned in 8 bytes with zero padding in front. Gadgetbridge
-     * marks the `FF` and the 24 zero bytes as unknown, and notes labels don't show on the watch.
-     * An empty list sends an empty payload, which is how Gadgetbridge clears all alarms.
+     * ALARMS_SET (0063:0001): the whole list, 41 bytes per alarm (generation 3), big-endian:
+     * time u32 (seconds after midnight), index u8, on u8, repeat days u8, snooze u8, label (UTF-8,
+     * cut to 30 characters, left-aligned, zero-padded to 32 bytes), snooze minutes u8 (0 if no snooze).
+     * An empty list is the single byte `00`.
      */
     fun alarms(list: List<Alarm>): ByteArray {
         require(list.size <= ALARMS_MAX) { "at most $ALARMS_MAX alarms" }
+        if (list.isEmpty()) return byteArrayOf(0)
         return Bytes.concat(*list.mapIndexed { i, a ->
             require(a.hour in 0..23 && a.minute in 0..59) { "bad alarm time ${a.hour}:${a.minute}" }
-            val label = Bytes.clip(a.label, ALARM_LABEL_MAX)
+            require(a.snoozeMin in 0..255) { "bad snooze minutes" }
             Bytes.concat(
                 Bytes.u32be(a.hour * 3600 + a.minute * 60),
-                byteArrayOf(i.toByte(), if (a.enabled) 1 else 0, (a.days and Days.EVERY_DAY).toByte(), 0xFF.toByte()),
-                ByteArray(24),
-                ByteArray(ALARM_LABEL_MAX - label.size),
-                label,
+                byteArrayOf(i.toByte(), if (a.enabled) 1 else 0, (a.days and Days.EVERY_DAY).toByte(), if (a.snooze) 1 else 0),
+                Bytes.fixed(a.label.take(ALARM_LABEL_CHARS), ALARM_LABEL_BYTES),
+                byteArrayOf((if (a.snooze) a.snoozeMin else 0).toByte()),
             )
         }.toTypedArray())
+    }
+
+    /** Reply to ALARMS_GET (0063:0002): 41-byte records, with or without one leading byte. Empty or `00` = no alarms. */
+    fun parseAlarms(p: ByteArray): List<Alarm> {
+        val b = if (p.size % ALARM_RECORD == 1) p.copyOfRange(1, p.size) else p
+        return (0..b.size - ALARM_RECORD step ALARM_RECORD).map { at ->
+            val t = Bytes.readU32be(b, at).toInt()
+            val snooze = b.u8(at + 7) != 0
+            Alarm(
+                t / 3600, t / 60 % 60, b.u8(at + 5) != 0, b.u8(at + 6), Bytes.str(b.copyOfRange(at + 8, at + 40)),
+                snooze, if (snooze) b.u8(at + 40) else 10,
+            )
+        }
     }
 
     // -- button functions (crown shortcut, quick gestures) --------------------------
