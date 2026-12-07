@@ -67,6 +67,7 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
     val apps = AppRuntime(context, prefs, this)
     val ringer = PhoneRinger(context)
     val health = HealthSync(context, prefs, this)
+    val settings = WatchSettings(context, prefs, this)
 
     @Volatile private var session: Session? = null
     private var transport: BleTransport? = null
@@ -238,6 +239,7 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
             else -> media.push(force = true)
         }
         pushUnits()
+        settings.pushStored()
         weather.refreshSoon()
         contacts.syncSoon()
     }
