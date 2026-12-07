@@ -247,6 +247,14 @@ class Session(
     /** Replace every alarm on the watch with [alarms] (at most [Payloads.ALARMS_MAX]). */
     suspend fun setAlarms(alarms: List<Payloads.Alarm>) = send(Ops.ALARMS_SET, Payloads.alarms(alarms))
 
+    /** Read what [button] does in each scene ([Payloads.Button]). */
+    suspend fun buttonFunctions(button: Int) =
+        Payloads.parseButtonFunctions(request(Ops.BUTTON_FUNCTION, Payloads.buttonFunctionsGet(button), setOf(Ops.BUTTON_FUNCTION_REPLY)).payload)
+
+    /** Set a button's functions, one per scene; returns the watch's raw reply payload. */
+    suspend fun setButtonFunctions(functions: List<Payloads.ButtonFunction>) =
+        request(Ops.BUTTON_FUNCTION, Payloads.buttonFunctionsSet(functions), setOf(Ops.BUTTON_FUNCTION_REPLY)).payload
+
     /** Short vibration via the factory shell. SET* commands often execute without echoing OK. */
     suspend fun buzz() {
         runCatching { shell("AT SETMOTOR=1", 2_000) }

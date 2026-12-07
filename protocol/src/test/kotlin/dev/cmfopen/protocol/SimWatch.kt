@@ -15,6 +15,8 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
     val settings = mutableMapOf<Op, String>()
     /** Monitor type -> on, from HEART_MONITORING_ENABLED_SET. */
     val monitoring = mutableMapOf<Int, Boolean>()
+    /** Button id -> its 8-byte BUTTON_FUNCTION records, as last set. */
+    val buttons = mutableMapOf<Int, ByteArray>()
     var timeSynced = false
     /** Mimic firmware 1.0.1.77: chatter with unmapped frames right after login. */
     var chatterOnLogin = true
@@ -114,6 +116,13 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
                     health + Message(HealthOps.FETCH_STATUS, byteArrayOf(2))
                 health.clear()
                 replyInOrder(out)
+            }
+            Ops.BUTTON_FUNCTION -> when (p.firstOrNull()?.toInt()) {
+                1 -> {
+                    buttons[p[1].toInt() and 0xFF] = p.copyOfRange(1, p.size)
+                    reply(Ops.BUTTON_FUNCTION_REPLY, byteArrayOf(1))
+                }
+                0 -> reply(Ops.BUTTON_FUNCTION_REPLY, byteArrayOf(1) + (buttons[p[1].toInt() and 0xFF] ?: ByteArray(0)))
             }
             Ops.MUSIC_INFO_SET -> {
                 music = Payloads.parseMusicInfo(p)

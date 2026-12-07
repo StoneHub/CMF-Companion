@@ -73,6 +73,20 @@ class SessionTest {
         assertEquals(87, session.battery().level)
     }
 
+    @Test fun crownShortcutRoundTrips() = runBlocking {
+        val sim = SimWatch()
+        val session = Session(sim)
+        session.pair()
+        val crown = listOf(
+            Payloads.ButtonFunction(Payloads.Button.CROWN, Payloads.Scene.NORMAL, Payloads.Action.STOPWATCH),
+            Payloads.ButtonFunction(Payloads.Button.CROWN, Payloads.Scene.CALL, Payloads.Action.REJECT_CALL),
+            Payloads.ButtonFunction(Payloads.Button.CROWN, Payloads.Scene.MUSIC, Payloads.Action.NEXT),
+        )
+        session.setButtonFunctions(crown)
+        assertEquals("12000d000000000012010200000000001202030000000000", Bytes.hex(sim.buttons.getValue(Payloads.Button.CROWN)))
+        assertEquals(crown, session.buttonFunctions(Payloads.Button.CROWN))
+    }
+
     @Test fun notificationsSurviveTheEmptyAckAndUnknownChatter() = runBlocking {
         val sim = SimWatch()
         val s = Session(sim, timeoutMs = 2_000)

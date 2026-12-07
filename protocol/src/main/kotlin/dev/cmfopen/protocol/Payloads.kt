@@ -280,6 +280,84 @@ object Payloads {
         }.toTypedArray())
     }
 
+    // -- button functions (crown shortcut, quick gestures) --------------------------
+    // From the Nothing X app's code (CrownShortcutType / QuickGesturesType enums), unverified on the wire.
+
+    object Button {
+        const val CROWN = 0x12
+        const val ROTATE_WRIST = 0x31
+        const val SHAKE = 0x34
+    }
+
+    /** What the watch is doing when the button is used. Action ids in a scene start at [base]. */
+    enum class Scene(val id: Int, val base: Int) {
+        NORMAL(0, 0x000), CALL(1, 0x064), MUSIC(2, 0x0C8), EXERCISE(3, 0x12C), CAMERA(4, 0x190);
+        companion object { fun of(id: Int) = entries.firstOrNull { it.id == id } }
+    }
+
+    /** Action ids as Nothing X numbers them (scene base + offset). */
+    object Action {
+        const val NONE = 0x00
+        const val AI_RECORDING = 0x01
+        const val CHATGPT = 0x02
+        const val VOICE_ASSISTANT = 0x03
+        const val WEATHER = 0x04
+        const val START_SPORT = 0x05
+        const val START_RECORD_TIME = 0x06
+        const val HEART_RATE = 0x07
+        const val STRESS = 0x08
+        const val SPO2 = 0x09
+        const val CALCULATOR = 0x0A
+        const val CAMERA = 0x0B
+        const val PLAY_NEWS = 0x0C
+        const val STOPWATCH = 0x0D
+        const val AI_COACH = 0x0E
+        const val MUSIC = 0x0F
+        const val MESSAGES = 0x10
+        const val EXERCISE_LIST = 0x12
+        const val CALL_NONE = 0x64
+        const val ANSWER_OR_HANG_UP = 0x65
+        const val REJECT_CALL = 0x66
+        const val IGNORE_CALL = 0x67
+        const val MUSIC_NONE = 0xC8
+        const val PLAY_PAUSE = 0xC9
+        const val PREVIOUS = 0xCA
+        const val NEXT = 0xCB
+        const val VOLUME_UP = 0xCC
+        const val VOLUME_DOWN = 0xCD
+        const val EXERCISE_NONE = 0x12C
+        const val EXERCISE_ACTION = 0x12D
+        const val CAMERA_NONE = 0x190
+        const val TAKE_PHOTO = 0x191
+    }
+
+    /** One button's function in one scene. [action] is an [Action] id; [param] is the sport id for START_SPORT. */
+    data class ButtonFunction(val button: Int, val scene: Scene, val action: Int, val param: Long = 0)
+
+    /** 8-byte record: button u8, scene u8, action offset within the scene u16 LE, param u32 LE. */
+    private fun buttonRecord(f: ButtonFunction): ByteArray {
+        val offset = f.action - f.scene.base
+        require(offset in 0..0xFFFF) { "action ${f.action} is not in scene ${f.scene}" }
+        return Bytes.concat(byteArrayOf(f.button.toByte(), f.scene.id.toByte(), offset.toByte(), (offset ushr 8).toByte()), Bytes.u32le(f.param))
+    }
+
+    /** BUTTON_FUNCTION set: `01` then one record per scene (the crown sends 3, each gesture 5). */
+    fun buttonFunctionsSet(functions: List<ButtonFunction>) = Bytes.concat(byteArrayOf(1), *functions.map(::buttonRecord).toTypedArray())
+
+    /** BUTTON_FUNCTION get for one button. */
+    fun buttonFunctionsGet(button: Int) = byteArrayOf(0, button.toByte())
+
+    /** BUTTON_FUNCTION_REPLY to a get: `01` then records. Anything else (e.g. a 1-byte set ack) gives an empty list. */
+    fun parseButtonFunctions(p: ByteArray): List<ButtonFunction> {
+        if (p.size < 9 || p.u8(0) != 1) return emptyList()
+        return (1..p.size - 8 step 8).mapNotNull { at ->
+            val scene = Scene.of(p.u8(at + 1)) ?: return@mapNotNull null
+            val offset = p.u8(at + 2) or (p.u8(at + 3) shl 8)
+            val param = (0..3).sumOf { (p.u8(at + 4 + it).toLong()) shl (8 * it) }
+            ButtonFunction(p.u8(at), scene, scene.base + offset, param)
+        }
+    }
+
     data class Battery(val level: Int, val charging: Boolean)
 
     fun parseBattery(p: ByteArray) = Battery(p.u8(0), p.size > 1 && p[1].toInt() != 0)

@@ -82,6 +82,18 @@ object Ops {
     /** The full alarm list, 40 bytes per alarm, see [Payloads.alarms]. From Gadgetbridge (CMF Watch Pro), unverified on Watch 3 Pro. */
     val ALARMS_SET = Op(0x0063, 0x0001)
 
+    /**
+     * Button and gesture functions (crown double-press, wrist-rotate and shake gestures). From the
+     * Nothing X app's own code (`_trySendSetCrownShortcut`, `_trySendSetQuickGestures`), unverified on
+     * the wire. Set is `01` + records, get is `00 <button>`; the watch answers with [BUTTON_FUNCTION_REPLY].
+     * See [Payloads.buttonFunctionsSet].
+     */
+    val BUTTON_FUNCTION = Op(0xFFFF, 0x9092)
+    val BUTTON_FUNCTION_REPLY = Op(0xFFFF, 0xA092)
+    /** Quick gestures master switch: `01 <on>` sets, `00` reads; reply [QUICK_GESTURES_REPLY]. From Nothing X's code, unverified. */
+    val QUICK_GESTURES = Op(0xFFFF, 0x90C5)
+    val QUICK_GESTURES_REPLY = Op(0xFFFF, 0xA0C5)
+
     /** Watch's replies to UNIT_LENGTH / UNIT_TEMPERATURE (payload 00), seen on a Watch 3 Pro. */
     val UNIT_LENGTH_ACK = Op(0xFFFF, 0xA067)
     val UNIT_TEMPERATURE_ACK = Op(0xFFFF, 0xA068)
