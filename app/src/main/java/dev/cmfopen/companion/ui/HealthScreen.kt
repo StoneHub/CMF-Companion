@@ -136,5 +136,7 @@ fun HealthScreen(modifier: Modifier) {
                 Hint("Steps ${t.stepsTotal} · distance ${t.distanceRaw} (raw, sent as metres) · calories ${t.caloriesRaw} (raw, sent as kcal)")
             } ?: Hint("Watch totals appear here after the first sync.")
         }
+
+        WatchHealthSettingsSections()
     }
 }

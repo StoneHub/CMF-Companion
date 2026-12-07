@@ -61,6 +61,8 @@ fun WatchScreen(modifier: Modifier) {
             MissingSetupCard(setup)
             MusicSection(state.lastButton)
             WeatherSection()
+            WatchDisplaySettingsSection()
+            WatchAlarmsSection()
             ContactsSection()
             FacesSection(state.phase == Phase.CONNECTED)
             SpeakerSection()
