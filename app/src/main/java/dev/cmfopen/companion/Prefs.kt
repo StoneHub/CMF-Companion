@@ -94,10 +94,17 @@ class Prefs(context: Context) {
         get() = sp.getString("weather_city", "") ?: ""
         set(v) = edit { putString("weather_city", v.trim()) }
 
-    /** Fahrenheit and miles on the watch. Defaults to the phone's region (US, Liberia, Myanmar). */
-    var imperialUnits: Boolean
+    // Existing installs used one setting for both units.
+    private val legacyImperial: Boolean
         get() = sp.getBoolean("imperial", java.util.Locale.getDefault().country in setOf("US", "LR", "MM"))
-        set(v) = edit { putBoolean("imperial", v) }
+
+    var useMiles: Boolean
+        get() = sp.getBoolean("use_miles", legacyImperial)
+        set(v) = edit { putBoolean("use_miles", v) }
+
+    var useFahrenheit: Boolean
+        get() = sp.getBoolean("use_fahrenheit", legacyImperial)
+        set(v) = edit { putBoolean("use_fahrenheit", v) }
 
     // -- contacts --------------------------------------------------------------
 

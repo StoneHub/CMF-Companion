@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -235,14 +237,19 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
             prefs.activeApp != null -> apps.restore()
             else -> media.push(force = true)
         }
-        scope.launch { withSession("units") { it.setUnits(prefs.imperialUnits) } }
+        pushUnits()
         weather.refreshSoon()
         contacts.syncSoon()
     }
 
-    /** Re-send the unit setting, e.g. after the toggle changes. */
+    private val unitWrites = Mutex()
+
     fun pushUnits() {
-        scope.launch { withSession("units") { it.setUnits(prefs.imperialUnits) } }
+        scope.launch {
+            unitWrites.withLock {
+                withSession("units") { it.setUnits(prefs.useMiles, prefs.useFahrenheit) }
+            }
+        }
     }
 
     /** Clock and battery every 30 minutes while this session lives (the watch pushes battery changes itself). */

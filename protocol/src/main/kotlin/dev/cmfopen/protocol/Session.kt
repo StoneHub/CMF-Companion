@@ -217,10 +217,11 @@ class Session(
 
     suspend fun setWeather(payload: ByteArray) = send(Ops.WEATHER_SET, payload)
 
-    /** Show miles/°F (imperial) or km/°C on the watch. */
-    suspend fun setUnits(imperial: Boolean) {
-        send(Ops.UNIT_LENGTH, Payloads.units(imperial))
-        send(Ops.UNIT_TEMPERATURE, Payloads.units(imperial))
+    suspend fun setUnits(imperial: Boolean) = setUnits(miles = imperial, fahrenheit = imperial)
+
+    suspend fun setUnits(miles: Boolean, fahrenheit: Boolean) {
+        send(Ops.UNIT_LENGTH, Payloads.units(miles))
+        send(Ops.UNIT_TEMPERATURE, Payloads.units(fahrenheit))
     }
 
     suspend fun setContacts(entries: List<Payloads.Contact>) = send(Ops.CONTACTS_SET, Payloads.contacts(entries))

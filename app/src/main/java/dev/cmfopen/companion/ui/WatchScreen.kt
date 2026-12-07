@@ -136,8 +136,12 @@ private fun WeatherSection() {
     }
     Section("Weather") {
         ToggleRow("Send weather to the watch", prefs.weatherEnabled, "Now, hourly and 7-day forecast from Open-Meteo, refreshed every 30 minutes while connected.") { prefs.weatherEnabled = it }
-        ToggleRow("Fahrenheit and miles", prefs.imperialUnits, "Changes how the watch shows temperature and distance.") {
-            prefs.imperialUnits = it
+        ToggleRow("Use Fahrenheit", prefs.useFahrenheit) {
+            prefs.useFahrenheit = it
+            app.watch.pushUnits()
+        }
+        ToggleRow("Use miles", prefs.useMiles) {
+            prefs.useMiles = it
             app.watch.pushUnits()
         }
         OutlinedTextField(

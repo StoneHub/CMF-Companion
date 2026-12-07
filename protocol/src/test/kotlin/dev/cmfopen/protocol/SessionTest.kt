@@ -24,6 +24,16 @@ class SessionTest {
         assertEquals(87, again.battery().level)
     }
 
+    @Test fun distanceAndTemperatureCanUseDifferentUnits() = runBlocking {
+        val sim = SimWatch()
+        val session = Session(sim)
+        session.pair()
+        session.setUnits(miles = true, fahrenheit = false)
+        assertEquals(mapOf(Ops.UNIT_LENGTH to "0101", Ops.UNIT_TEMPERATURE to "0100"), sim.units)
+        session.setUnits(miles = false, fahrenheit = true)
+        assertEquals(mapOf(Ops.UNIT_LENGTH to "0100", Ops.UNIT_TEMPERATURE to "0101"), sim.units)
+    }
+
     @Test fun notificationsSurviveTheEmptyAckAndUnknownChatter() = runBlocking {
         val sim = SimWatch()
         val s = Session(sim, timeoutMs = 2_000)

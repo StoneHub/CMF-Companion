@@ -10,6 +10,7 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
     val secret = Crypto.random(16)
     val notifications = ArrayList<Payloads.Notification>()
     var music: Payloads.MusicInfo? = null
+    val units = mutableMapOf<Op, String>()
     var timeSynced = false
     /** Mimic firmware 1.0.1.77: chatter with unmapped frames right after login. */
     var chatterOnLogin = true
@@ -91,6 +92,7 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
                     reply(Ops.UNKNOWN_A06A, byteArrayOf(0))
                 }
             }
+            Ops.UNIT_LENGTH, Ops.UNIT_TEMPERATURE -> units[m.op] = Bytes.hex(p)
             Ops.TIME -> timeSynced = true
             Ops.FIRMWARE_VERSION_GET -> reply(Ops.FIRMWARE_VERSION_RET, byteArrayOf(1, 0, 1, 77))
             Ops.BATTERY -> if (timeSynced) reply(Ops.BATTERY, byteArrayOf(87, 0))
