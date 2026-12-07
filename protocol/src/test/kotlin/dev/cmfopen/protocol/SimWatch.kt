@@ -11,6 +11,29 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
     val notifications = ArrayList<Payloads.Notification>()
     var music: Payloads.MusicInfo? = null
     val units = mutableMapOf<Op, String>()
+    /** Last payload (hex) per settings opcode, exactly as the phone sent it. */
+    val settings = mutableMapOf<Op, String>()
+    /** Health switch type -> on, from HEALTH_SWITCH. */
+    val monitoring = mutableMapOf<Int, Boolean>()
+    /** Setting bodies (no leading 01) the watch reports when read, keyed by the set opcode. */
+    val stored = mutableMapOf(
+        Ops.HEALTH_PARAMS to Bytes.fromHex("00ffff00ff000000"),
+        Ops.HR_INTERVAL to Bytes.concat(byteArrayOf(1), Bytes.u32le(300), ByteArray(4)),
+        Ops.SLEEP_MONITORING to byteArrayOf(1),
+        Ops.STAND_REMINDER to Payloads.reminder(Payloads.Reminder(false)).copyOfRange(1, 21),
+        Ops.WATER_REMINDER to Payloads.reminder(Payloads.Reminder(false)).copyOfRange(1, 21),
+        Ops.DND_SCHEDULE to Payloads.dndSchedule(Payloads.DndSchedule(false, false)).copyOfRange(1, 19),
+        Ops.WORKOUT_DETECTION to byteArrayOf(0),
+        Ops.CALL_REMINDER to byteArrayOf(1),
+        Ops.QUICK_GESTURES to byteArrayOf(0),
+        Ops.WAKE_ON_WRIST_RAISE to byteArrayOf(1),
+        Ops.DND to byteArrayOf(0),
+        Ops.ALARMS_SET to ByteArray(0),
+    )
+    /** Whether replies to settings reads keep the leading 01 (Nothing X's dispatcher strips it, so both must parse). */
+    var replyLead = true
+    /** Button id -> its 8-byte BUTTON_FUNCTION records, as last set. */
+    val buttons = mutableMapOf<Int, ByteArray>()
     var timeSynced = false
     /** Mimic firmware 1.0.1.77: chatter with unmapped frames right after login. */
     var chatterOnLogin = true
@@ -93,6 +116,30 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
                 }
             }
             Ops.UNIT_LENGTH, Ops.UNIT_TEMPERATURE -> units[m.op] = Bytes.hex(p)
+            Ops.HEALTH_SWITCH -> {
+                settings[m.op] = Bytes.hex(p)
+                monitoring[p.u8(0)] = p.u8(1) == 1
+            }
+            Ops.HEALTH_SWITCH_GET -> settingReply(Ops.HEALTH_SWITCH, byteArrayOf(p[0], if (monitoring[p.u8(0)] == true) 1 else 0))
+            in V2_REPLIES -> {
+                if (p.firstOrNull()?.toInt() == 1) {
+                    settings[m.op] = Bytes.hex(p)
+                    stored[m.op] = p.copyOfRange(1, p.size)
+                } else settingReply(V2_REPLIES.getValue(m.op), stored.getValue(m.op))
+            }
+            Ops.WAKE_ON_WRIST_RAISE, Ops.ALARMS_SET -> {
+                settings[m.op] = Bytes.hex(p)
+                stored[m.op] = if (m.op == Ops.ALARMS_SET && p.size == 1) ByteArray(0) else p
+            }
+            Ops.WAKE_ON_WRIST_RAISE_GET -> settingReply(Ops.WAKE_ON_WRIST_RAISE, stored.getValue(Ops.WAKE_ON_WRIST_RAISE))
+            Ops.ALARMS_GET -> settingReply(Ops.ALARMS_GET, stored.getValue(Ops.ALARMS_SET))
+            Ops.DND -> {
+                settings[m.op] = Bytes.hex(p)
+                stored[m.op] = p
+                reply(Ops.DND_ACK)
+            }
+            Ops.DND_GET -> settingReply(Ops.DND, stored.getValue(Ops.DND))
+            Ops.TIME_FORMAT, Ops.GOALS_SET -> settings[m.op] = Bytes.hex(p)
             Ops.TIME -> timeSynced = true
             Ops.FIRMWARE_VERSION_GET -> reply(Ops.FIRMWARE_VERSION_RET, byteArrayOf(1, 0, 1, 77))
             Ops.BATTERY -> if (timeSynced) reply(Ops.BATTERY, byteArrayOf(87, 0))
@@ -107,12 +154,34 @@ class SimWatch(private val scope: CoroutineScope = CoroutineScope(Dispatchers.De
                 health.clear()
                 replyInOrder(out)
             }
+            Ops.BUTTON_FUNCTION -> when (p.firstOrNull()?.toInt()) {
+                1 -> {
+                    buttons[p[1].toInt() and 0xFF] = p.copyOfRange(1, p.size)
+                    reply(Ops.BUTTON_FUNCTION_REPLY, byteArrayOf(1))
+                }
+                0 -> reply(Ops.BUTTON_FUNCTION_REPLY, byteArrayOf(1) + (buttons[p[1].toInt() and 0xFF] ?: ByteArray(0)))
+            }
             Ops.MUSIC_INFO_SET -> {
                 music = Payloads.parseMusicInfo(p)
                 reply(Ops.MUSIC_INFO_ACK)
             }
         }
     }
+
+    private fun settingReply(op: Op, body: ByteArray) = reply(op, if (replyLead) byteArrayOf(1) + body else body)
+
+    /** FFFF:90xx settings (01 = set, 00 = read) and the opcode each read is answered on. */
+    private val V2_REPLIES = mapOf(
+        Ops.HEALTH_PARAMS to Ops.HEALTH_PARAMS_REPLY,
+        Ops.HR_INTERVAL to Ops.HR_INTERVAL_REPLY,
+        Ops.SLEEP_MONITORING to Ops.SLEEP_MONITORING_REPLY,
+        Ops.STAND_REMINDER to Ops.STAND_REMINDER_REPLY,
+        Ops.WATER_REMINDER to Ops.WATER_REMINDER_REPLY,
+        Ops.DND_SCHEDULE to Ops.DND_SCHEDULE_REPLY,
+        Ops.WORKOUT_DETECTION to Ops.WORKOUT_DETECTION_REPLY,
+        Ops.CALL_REMINDER to Ops.CALL_REMINDER_REPLY,
+        Ops.QUICK_GESTURES to Ops.QUICK_GESTURES_REPLY,
+    )
 
     /** Forget the session key, as a real watch does on disconnect. */
     fun disconnect() { setKey(authkey) }

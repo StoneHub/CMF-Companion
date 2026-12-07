@@ -67,6 +67,7 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
     val apps = AppRuntime(context, prefs, this)
     val ringer = PhoneRinger(context)
     val health = HealthSync(context, prefs, this)
+    val settings = WatchSettings(context, prefs, this)
 
     @Volatile private var session: Session? = null
     private var transport: BleTransport? = null
@@ -348,7 +349,7 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
         private val QUIET = setOf(
             Ops.APP_NOTIFICATION_ACK, Ops.MUSIC_INFO_ACK, Ops.FIND_WATCH_ACK, Ops.CONTACTS_ACK,
             Ops.FIND_WATCH, Ops.UNKNOWN_LANGUAGE, Ops.UNKNOWN_A06A, Ops.DIAL_COMMAND_REPLY,
-            Ops.UNIT_LENGTH_ACK, Ops.UNIT_TEMPERATURE_ACK,
+            Ops.UNIT_LENGTH_ACK, Ops.UNIT_TEMPERATURE_ACK, Ops.DND_ACK,
         )
 
         private val BACKOFF_S = intArrayOf(3, 5, 10, 20, 30, 60, 120)

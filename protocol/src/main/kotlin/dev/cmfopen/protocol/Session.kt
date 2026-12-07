@@ -226,6 +226,70 @@ class Session(
 
     suspend fun setContacts(entries: List<Payloads.Contact>) = send(Ops.CONTACTS_SET, Payloads.contacts(entries))
 
+    // -- watch settings (layouts from Nothing X for the D399 at .77, unverified on the wire) -----
+    // Reads use a short timeout: a watch that doesn't answer one should not hold up the rest.
+
+    private suspend fun read(op: Op, reply: Set<Op>, payload: ByteArray = Payloads.SETTING_GET) =
+        request(op, payload, reply, timeoutMs = minOf(timeoutMs, SETTING_READ_TIMEOUT_MS)).payload
+
+    /** One health switch ([Payloads.Monitor]); null if the reply doesn't parse. */
+    suspend fun healthSwitch(type: Int): Boolean? =
+        Payloads.parseHealthSwitch(read(Ops.HEALTH_SWITCH_GET, setOf(Ops.HEALTH_SWITCH, Ops.HEALTH_SWITCH_GET), Payloads.healthSwitchGet(type)), type)
+
+    suspend fun setHealthSwitch(type: Int, on: Boolean) = send(Ops.HEALTH_SWITCH, Payloads.healthSwitch(type, on))
+
+    suspend fun healthAlerts() = Payloads.parseHealthAlerts(read(Ops.HEALTH_PARAMS, setOf(Ops.HEALTH_PARAMS_REPLY)))
+    suspend fun setHealthAlerts(alerts: Payloads.HealthAlerts) = send(Ops.HEALTH_PARAMS, Payloads.healthAlerts(alerts))
+
+    /** Heart-rate measuring interval in minutes. */
+    suspend fun heartRateInterval() =
+        Payloads.parseHeartRateInterval(read(Ops.HR_INTERVAL, setOf(Ops.HR_INTERVAL_REPLY), Payloads.HR_INTERVAL_GET))
+    suspend fun setHeartRateInterval(minutes: Int) = send(Ops.HR_INTERVAL, Payloads.heartRateInterval(minutes))
+
+    suspend fun sleepMonitoring() = Payloads.parseSwitch(read(Ops.SLEEP_MONITORING, setOf(Ops.SLEEP_MONITORING_REPLY)))
+    suspend fun setSleepMonitoring(on: Boolean) = send(Ops.SLEEP_MONITORING, Payloads.switchSet(on))
+
+    suspend fun standReminder() = Payloads.parseReminder(read(Ops.STAND_REMINDER, setOf(Ops.STAND_REMINDER_REPLY)))
+    suspend fun setStandReminder(r: Payloads.Reminder) = send(Ops.STAND_REMINDER, Payloads.reminder(r))
+    suspend fun waterReminder() = Payloads.parseReminder(read(Ops.WATER_REMINDER, setOf(Ops.WATER_REMINDER_REPLY)))
+    suspend fun setWaterReminder(r: Payloads.Reminder) = send(Ops.WATER_REMINDER, Payloads.reminder(r))
+
+    suspend fun wakeOnWristRaise() = Payloads.parseSwitch(read(Ops.WAKE_ON_WRIST_RAISE_GET, setOf(Ops.WAKE_ON_WRIST_RAISE)))
+    suspend fun setWakeOnWristRaise(on: Boolean) = send(Ops.WAKE_ON_WRIST_RAISE, Payloads.onOff(on))
+
+    /** No read is known for the time format. */
+    suspend fun setTimeFormat(twelveHour: Boolean) = send(Ops.TIME_FORMAT, Payloads.timeFormat(twelveHour))
+
+    /** No read is known for goals. */
+    suspend fun setGoals(goals: Payloads.Goals) = send(Ops.GOALS_SET, Payloads.goals(goals))
+
+    suspend fun dnd() = Payloads.parseSwitch(read(Ops.DND_GET, setOf(Ops.DND)))
+    suspend fun setDnd(on: Boolean) = send(Ops.DND, Payloads.onOff(on))
+    suspend fun dndSchedule() = Payloads.parseDndSchedule(read(Ops.DND_SCHEDULE, setOf(Ops.DND_SCHEDULE_REPLY)))
+    suspend fun setDndSchedule(s: Payloads.DndSchedule) = send(Ops.DND_SCHEDULE, Payloads.dndSchedule(s))
+
+    suspend fun workoutDetection() = Payloads.parseSwitch(read(Ops.WORKOUT_DETECTION, setOf(Ops.WORKOUT_DETECTION_REPLY)))
+    suspend fun setWorkoutDetection(on: Boolean) = send(Ops.WORKOUT_DETECTION, Payloads.switchSet(on))
+
+    suspend fun callReminder() = Payloads.parseSwitch(read(Ops.CALL_REMINDER, setOf(Ops.CALL_REMINDER_REPLY)))
+    suspend fun setCallReminder(on: Boolean) = send(Ops.CALL_REMINDER, Payloads.switchSet(on))
+
+    suspend fun quickGestures() = Payloads.parseSwitch(read(Ops.QUICK_GESTURES, setOf(Ops.QUICK_GESTURES_REPLY)))
+    suspend fun setQuickGestures(on: Boolean) = send(Ops.QUICK_GESTURES, Payloads.switchSet(on))
+
+    suspend fun alarms() = Payloads.parseAlarms(read(Ops.ALARMS_GET, setOf(Ops.ALARMS_GET)))
+
+    /** Replace every alarm on the watch with [alarms] (at most [Payloads.ALARMS_MAX]). */
+    suspend fun setAlarms(alarms: List<Payloads.Alarm>) = send(Ops.ALARMS_SET, Payloads.alarms(alarms))
+
+    /** Read what [button] does in each scene ([Payloads.Button]). */
+    suspend fun buttonFunctions(button: Int) =
+        Payloads.parseButtonFunctions(request(Ops.BUTTON_FUNCTION, Payloads.buttonFunctionsGet(button), setOf(Ops.BUTTON_FUNCTION_REPLY)).payload)
+
+    /** Set a button's functions, one per scene; returns the watch's raw reply payload. */
+    suspend fun setButtonFunctions(functions: List<Payloads.ButtonFunction>) =
+        request(Ops.BUTTON_FUNCTION, Payloads.buttonFunctionsSet(functions), setOf(Ops.BUTTON_FUNCTION_REPLY)).payload
+
     /** Short vibration via the factory shell. SET* commands often execute without echoing OK. */
     suspend fun buzz() {
         runCatching { shell("AT SETMOTOR=1", 2_000) }
@@ -333,5 +397,8 @@ class Session(
     companion object {
         /** Shown on the watch as the paired phone's name. */
         const val DEFAULT_PHONE_NAME = "CMF Companion"
+
+        /** Longest wait for a settings read. */
+        const val SETTING_READ_TIMEOUT_MS = 3_000L
     }
 }

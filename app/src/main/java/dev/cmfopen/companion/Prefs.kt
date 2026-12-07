@@ -2,6 +2,7 @@ package dev.cmfopen.companion
 
 import android.content.Context
 import dev.cmfopen.protocol.Bytes
+import dev.cmfopen.protocol.Payloads
 import dev.cmfopen.protocol.WatchButton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -105,6 +106,31 @@ class Prefs(context: Context) {
     var useFahrenheit: Boolean
         get() = sp.getBoolean("use_fahrenheit", legacyImperial)
         set(v) = edit { putBoolean("use_fahrenheit", v) }
+
+    // -- watch settings ------------------------------------------------------------
+    // Settings the watch can report are read from it, not stored here. These two have no known read,
+    // so this keeps what was last sent (null = never sent from Companion).
+
+    enum class TimeFormat { PHONE, H12, H24 }
+
+    /** [TimeFormat.PHONE] follows the phone's 12/24-hour setting at the time it is sent. */
+    var timeFormat: TimeFormat?
+        get() = sp.getString("watch_time_format", null)?.let { s -> TimeFormat.entries.firstOrNull { it.name == s } }
+        set(v) = edit { if (v == null) remove("watch_time_format") else putString("watch_time_format", v.name) }
+
+    var goals: Payloads.Goals?
+        get() = sp.getString("watch_goals", null)?.let {
+            val o = JSONObject(it)
+            Payloads.Goals(o.optInt("steps"), o.optInt("distanceM"), o.optInt("calories"), o.optInt("activeMinutes", 30), o.optInt("standHours", 12))
+        }
+        set(v) = edit {
+            if (v == null) remove("watch_goals")
+            else putString(
+                "watch_goals",
+                JSONObject().put("steps", v.steps).put("distanceM", v.distanceM).put("calories", v.calories)
+                    .put("activeMinutes", v.activeMinutes).put("standHours", v.standHours).toString(),
+            )
+        }
 
     // -- contacts --------------------------------------------------------------
 
