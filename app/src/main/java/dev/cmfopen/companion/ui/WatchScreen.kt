@@ -63,6 +63,7 @@ fun WatchScreen(modifier: Modifier) {
             WeatherSection()
             WatchDisplaySettingsSection()
             WatchAlarmsSection()
+            ButtonsAndGesturesSection()
             ContactsSection()
             FacesSection(state.phase == Phase.CONNECTED)
             SpeakerSection()

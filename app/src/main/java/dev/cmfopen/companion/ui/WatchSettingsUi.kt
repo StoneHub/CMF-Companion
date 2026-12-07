@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +35,9 @@ import dev.cmfopen.companion.Prefs
 import dev.cmfopen.companion.WatchManager.Phase
 import dev.cmfopen.companion.WatchSettings
 import dev.cmfopen.protocol.Payloads
+import dev.cmfopen.protocol.Payloads.Action
+import dev.cmfopen.protocol.Payloads.ButtonFunction
+import dev.cmfopen.protocol.Payloads.Scene
 
 // Watch settings, read from the watch and written only when changed (see WatchSettings). Layouts
 // come from the Nothing X app; a null value means the watch didn't answer ("unknown").
@@ -53,6 +58,28 @@ private fun <T> ChoiceRow(label: String, options: List<Pair<T, String>>, selecte
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (value, text) ->
                 FilterChip(selected = value == selected, enabled = enabled, onClick = { onSelect(value) }, label = { Text(text) })
+            }
+        }
+    }
+}
+
+/** A label with a drop-down for long option lists. */
+@Composable
+private fun <T> Picker(label: String, options: List<Pair<T, String>>, selected: T?, enabled: Boolean, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Box {
+            OutlinedButton(enabled = enabled, onClick = { open = true }) {
+                Text(options.firstOrNull { it.first == selected }?.second ?: "Unknown")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (value, text) ->
+                    DropdownMenuItem(text = { Text(text) }, onClick = {
+                        open = false
+                        onSelect(value)
+                    })
+                }
             }
         }
     }
@@ -358,5 +385,99 @@ fun WatchAlarmsSection() {
         }
         if (!connected) Hint("Connect the watch to send alarms.")
         note?.let { Hint(it) }
+    }
+}
+
+// -- buttons and gestures ------------------------------------------------------------
+
+private val ACTION_LABELS = mapOf(
+    Action.NONE to "Nothing", Action.AI_RECORDING to "AI recording", Action.CHATGPT to "ChatGPT",
+    Action.VOICE_ASSISTANT to "Voice assistant", Action.WEATHER to "Weather", Action.START_SPORT to "Start a workout",
+    Action.START_RECORD_TIME to "Start stopwatch", Action.HEART_RATE to "Heart rate", Action.STRESS to "Stress",
+    Action.SPO2 to "Blood oxygen", Action.CALCULATOR to "Calculator", Action.CAMERA to "Phone camera",
+    Action.PLAY_NEWS to "Essential News", Action.STOPWATCH to "Open stopwatch", Action.AI_COACH to "AI coach",
+    Action.MUSIC to "Music", Action.MESSAGES to "Messages", Action.EXERCISE_LIST to "Workout list",
+    Action.CALL_NONE to "Nothing", Action.ANSWER_OR_HANG_UP to "Answer / hang up", Action.REJECT_CALL to "Reject call",
+    Action.IGNORE_CALL to "Ignore call", Action.MUSIC_NONE to "Nothing", Action.PLAY_PAUSE to "Play / pause",
+    Action.PREVIOUS to "Previous track", Action.NEXT to "Next track", Action.VOLUME_UP to "Volume up",
+    Action.VOLUME_DOWN to "Volume down", Action.EXERCISE_NONE to "Nothing", Action.EXERCISE_ACTION to "Workout action",
+    Action.CAMERA_NONE to "Nothing", Action.TAKE_PHOTO to "Take photo",
+)
+
+private fun actionLabel(a: Int) = ACTION_LABELS[a] ?: "Action %X".format(a)
+
+// Start a workout needs a sport id from the watch's sport list, which Companion doesn't read yet,
+// so it is left out of the choices (but shown if the watch already uses it).
+private val CROWN_NORMAL = listOf(
+    Action.NONE, Action.AI_RECORDING, Action.CHATGPT, Action.VOICE_ASSISTANT, Action.WEATHER, Action.START_RECORD_TIME,
+    Action.HEART_RATE, Action.STRESS, Action.SPO2, Action.CALCULATOR, Action.CAMERA, Action.PLAY_NEWS, Action.STOPWATCH,
+    Action.AI_COACH, Action.MUSIC,
+)
+private val CALL_ACTIONS = listOf(Action.CALL_NONE, Action.ANSWER_OR_HANG_UP, Action.REJECT_CALL)
+private val MUSIC_ACTIONS = listOf(Action.MUSIC_NONE, Action.PLAY_PAUSE, Action.PREVIOUS, Action.NEXT, Action.VOLUME_UP, Action.VOLUME_DOWN)
+
+/** CrownShortcutType targets per scene. */
+private val CROWN_SCENES = listOf(
+    Triple(Scene.NORMAL, "On the watch face", CROWN_NORMAL),
+    Triple(Scene.CALL, "During a call", CALL_ACTIONS),
+    Triple(Scene.MUSIC, "While music plays", MUSIC_ACTIONS),
+)
+
+/** QuickGesturesType targets per scene. */
+private val GESTURE_SCENES = listOf(
+    Triple(Scene.NORMAL, "Normally", CROWN_NORMAL + listOf(Action.MESSAGES, Action.EXERCISE_LIST)),
+    Triple(Scene.CALL, "During a call", CALL_ACTIONS + Action.IGNORE_CALL),
+    Triple(Scene.MUSIC, "While music plays", MUSIC_ACTIONS),
+    Triple(Scene.EXERCISE, "During a workout", listOf(Action.EXERCISE_NONE, Action.EXERCISE_ACTION)),
+    Triple(Scene.CAMERA, "In the camera", listOf(Action.CAMERA_NONE, Action.TAKE_PHOTO)),
+)
+
+/**
+ * One record per scene for [button], with [scene] set to [action]. Other scenes keep what the watch
+ * reported (with their parameter), or "nothing" if unknown. Nothing X always sends every scene.
+ */
+private fun buttonRecords(button: Int, scenes: List<Scene>, current: List<ButtonFunction>?, scene: Scene, action: Int): List<ButtonFunction> =
+    scenes.map { sc ->
+        val old = current?.firstOrNull { it.scene == sc }
+        val a = if (sc == scene) action else old?.action ?: sc.base
+        ButtonFunction(button, sc, a, if (old != null && old.action == a) old.param else 0)
+    }
+
+@Composable
+private fun ButtonPickers(
+    button: Int,
+    scenes: List<Triple<Scene, String, List<Int>>>,
+    current: List<ButtonFunction>?,
+    enabled: Boolean,
+    onSet: (List<ButtonFunction>) -> Unit,
+) {
+    scenes.forEach { (scene, label, actions) ->
+        val now = current?.firstOrNull { it.scene == scene }?.action
+        Picker(label, withCurrent(actions.map { it to actionLabel(it) }, now, ::actionLabel), now, enabled) { a ->
+            onSet(buttonRecords(button, scenes.map { it.first }, current, scene, a))
+        }
+    }
+}
+
+@Composable
+fun ButtonsAndGesturesSection() {
+    val settings = CompanionApp.instance.watch.settings
+    val st by settings.state.collectAsStateWithLifecycle()
+    val connected = connectedNow()
+    val v = st.values
+
+    Section("Buttons and gestures") {
+        if (!connected) Hint("Connect the watch to change these.")
+        Text("Double-press the crown")
+        if (v.crown == null) Hint("Unknown: the watch didn't report its crown shortcut. Changing one sets all three.")
+        ButtonPickers(Payloads.Button.CROWN, CROWN_SCENES, v.crown, connected) { settings.setButton(it) }
+        HorizontalDivider()
+        ChoiceRow("Quick gestures", ON_OFF, v.quickGestures, connected) { settings.setQuickGestures(it) }
+        Text("Rotate your wrist")
+        if (v.rotate == null) Hint("Unknown: changing one sets all five.")
+        ButtonPickers(Payloads.Button.ROTATE_WRIST, GESTURE_SCENES, v.rotate, connected) { settings.setButton(it) }
+        Text("Shake your wrist")
+        if (v.shake == null) Hint("Unknown: changing one sets all five.")
+        ButtonPickers(Payloads.Button.SHAKE, GESTURE_SCENES, v.shake, connected) { settings.setButton(it) }
     }
 }
