@@ -190,7 +190,7 @@ class HealthConnectWriter(private val context: Context) {
         val PERM_DISTANCE = HealthPermission.getWritePermission(DistanceRecord::class)
         val PERM_CALORIES = HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class)
 
-        /** What the Health tab asks for. Distance and calories only when that switch is on. */
+        /** What the Health screen asks for. Distance and calories only when that switch is on. */
         fun permissions(distanceAndCalories: Boolean): Set<String> =
             setOf(PERM_STEPS, PERM_HEART_RATE, PERM_RESTING_HR, PERM_SPO2, PERM_SLEEP, PERM_EXERCISE, PERM_ROUTE) +
                 if (distanceAndCalories) setOf(PERM_DISTANCE, PERM_CALORIES) else emptySet()

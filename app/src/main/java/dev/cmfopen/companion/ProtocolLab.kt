@@ -25,7 +25,7 @@ import dev.cmfopen.protocol.Op
  * A rule answers every incoming frame whose opcode matches and whose payload starts with the given
  * hex ("*" matches any payload) with one or more frames, separated by ";". A later rule for the same
  * match replaces the earlier one. Rules live until the app restarts, apart from [DEFAULT_RULES].
- * Every step is written to the Log tab and logcat (tag CmfCompanion).
+ * Every step is written to the Log screen and logcat (tag CmfCompanion).
  */
 class ProtocolLab(private val watch: WatchManager) {
     class Frame(val op: Op, val payload: ByteArray) {

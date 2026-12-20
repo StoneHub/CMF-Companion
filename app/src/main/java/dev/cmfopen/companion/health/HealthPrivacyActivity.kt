@@ -24,7 +24,7 @@ class HealthPrivacyActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             CompanionTheme {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("How CMF Companion uses health data", style = MaterialTheme.typography.titleLarge)
                         Text(
@@ -32,7 +32,7 @@ class HealthPrivacyActivity : ComponentActivity() {
                                 "records into Health Connect, so apps you choose (such as Google Health) can show them.",
                         )
                         Text("It only writes data. It never reads your other health data, and it sends nothing to any server.")
-                        Text("You can turn this off in the app's Health tab, and remove the data at any time in Health Connect.")
+                        Text("You can turn this off in the app under Settings > Health, and remove the data at any time in Health Connect.")
                     }
                 }
             }

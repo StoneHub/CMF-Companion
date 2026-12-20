@@ -6,17 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,17 +49,22 @@ private val ON_OFF = listOf(true to "On", false to "Off")
 private fun <T> withCurrent(options: List<Pair<T, String>>, current: T?, label: (T) -> String): List<Pair<T, String>> =
     if (current == null || options.any { it.first == current }) options else options + (current to label(current))
 
-/** A label and a row of chips. [selected] null = unknown (no chip selected). */
+/**
+ * One setting with a few choices. Two short choices sit on the label's line; more go underneath
+ * as chips. [selected] null = unknown: nothing is lit, and a connected watch that didn't answer
+ * is marked "Unknown" under the label.
+ */
 @Composable
 private fun <T> ChoiceRow(label: String, options: List<Pair<T, String>>, selected: T?, enabled: Boolean, help: String? = null, onSelect: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(if (selected == null) "$label · unknown" else label)
-        if (help != null) Hint(help)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (value, text) ->
-                FilterChip(selected = value == selected, enabled = enabled, onClick = { onSelect(value) }, label = { Text(text) })
-            }
-        }
+    val note = help ?: "Unknown".takeIf { selected == null && enabled }
+    if (options.size <= 2) {
+        InlineChoice(label, options, selected, enabled, note, onSelect)
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label)
+        if (note != null) Hint(note)
+        ChoiceChips(options, selected, enabled = enabled, onSelect = onSelect)
     }
 }
 
@@ -67,12 +72,10 @@ private fun <T> ChoiceRow(label: String, options: List<Pair<T, String>>, selecte
 @Composable
 private fun <T> Picker(label: String, options: List<Pair<T, String>>, selected: T?, enabled: Boolean, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Box {
-            OutlinedButton(enabled = enabled, onClick = { open = true }) {
-                Text(options.firstOrNull { it.first == selected }?.second ?: "Unknown")
-            }
+            QuietButton(options.firstOrNull { it.first == selected }?.second ?: "Unknown", enabled = enabled) { open = true }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 options.forEach { (value, text) ->
                     DropdownMenuItem(text = { Text(text) }, onClick = {
@@ -123,12 +126,12 @@ private fun ReadStatus(st: WatchSettings.State, connected: Boolean, onRefresh: (
         Hint(
             when {
                 !connected -> "Connect the watch to change these."
-                st.reading -> "Reading from the watch…"
-                else -> "As the watch reports them. \"Unknown\" means it didn't answer; you can still set it."
+                st.reading -> "Reading from the watch"
+                else -> "As the watch reports them. Unknown means it didn't answer; you can still set it."
             },
+            Modifier.weight(1f),
         )
-        Box(Modifier.weight(1f))
-        TextButton(enabled = connected && !st.reading, onClick = onRefresh) { Text("Refresh") }
+        LinkButton("Refresh", enabled = connected && !st.reading, onClick = onRefresh)
     }
     st.note?.let { Hint(it) }
 }
@@ -139,7 +142,15 @@ private fun connectedNow(): Boolean {
     return watchState.phase == Phase.CONNECTED
 }
 
-// -- health tab ------------------------------------------------------------------
+/** Reads the Display, Alarms and Controls settings whenever one of those screens meets a connected watch. */
+@Composable
+fun ReadWatchSettingsWhenConnected() {
+    val settings = CompanionApp.instance.watch.settings
+    val connected = connectedNow()
+    LaunchedEffect(connected) { if (connected) settings.refreshWatch() }
+}
+
+// -- health screen ---------------------------------------------------------------
 
 @Composable
 fun WatchHealthSettingsSections() {
@@ -150,7 +161,7 @@ fun WatchHealthSettingsSections() {
     LaunchedEffect(connected) { if (connected) settings.refreshHealth() }
     val v = st.values
 
-    Section("Watch health monitoring") {
+    Section("Monitoring on the watch") {
         ReadStatus(st, connected) { settings.refreshHealth() }
         ChoiceRow("Heart rate (all day)", ON_OFF, v.heartRate, connected) { settings.setHealthSwitch(Payloads.Monitor.HEART_RATE, it) }
         ChoiceRow(
@@ -164,7 +175,7 @@ fun WatchHealthSettingsSections() {
         ChoiceRow("Sleep monitoring", ON_OFF, v.sleep, connected) { settings.setSleepMonitoring(it) }
     }
 
-    Section("Watch health alerts") {
+    Section("Alerts on the watch") {
         val a = v.alerts
         Hint("The alerts are sent together. If they couldn't be read, ones you haven't picked are sent as off.")
         fun set(change: (Payloads.HealthAlerts) -> Payloads.HealthAlerts) = settings.setAlerts(change(a ?: Payloads.HealthAlerts()))
@@ -176,13 +187,13 @@ fun WatchHealthSettingsSections() {
         ChoiceRow("High stress", ON_OFF, a?.stress, connected) { x -> set { it.copy(stress = x) } }
     }
 
-    Section("Watch reminders") {
+    Section("Reminders") {
         ReminderEditor("Water reminder", v.water, connected) { settings.setWaterReminder(it) }
         HorizontalDivider()
         ReminderEditor("Stand reminder", v.stand, connected) { settings.setStandReminder(it) }
     }
 
-    Section("Daily goals on the watch") {
+    Section("Daily goals") {
         GoalsEditor(app.prefs.goals, connected) { settings.setGoals(it) }
     }
 }
@@ -204,7 +215,7 @@ private fun ReminderEditor(title: String, current: Payloads.Reminder?, connected
     TimeFields("Active from", activeStart, "Until", activeEnd, connected, { activeStart = it }, { activeEnd = it })
     ToggleRow("Lunch break", quiet, "No reminders between these times.") { quiet = it }
     if (quiet) TimeFields("From (HH:MM)", quietStart, "To (HH:MM)", quietEnd, connected, { quietStart = it }, { quietEnd = it })
-    OutlinedButton(enabled = connected, onClick = {
+    QuietButton("Send ${title.lowercase()}", enabled = connected) {
         val enabled = on
         val min = interval.toIntOrNull()
         val times = listOf(quietStart, quietEnd, activeStart, activeEnd).map(::parseHhmm)
@@ -217,7 +228,7 @@ private fun ReminderEditor(title: String, current: Payloads.Reminder?, connected
         if (error == null && enabled != null && min != null) {
             onSave(Payloads.Reminder(enabled, min, quiet, times[0]!!, times[1]!!, times[2]!!, times[3]!!))
         }
-    }) { Text("Send ${title.lowercase()}") }
+    }
     error?.let { Hint(it) }
 }
 
@@ -240,7 +251,7 @@ private fun GoalsEditor(current: Payloads.Goals?, connected: Boolean, onSave: (P
     NumberField("Distance (metres)", distance, connected) { distance = it }
     NumberField("Calories (kcal)", calories, connected) { calories = it }
     NumberField("Active minutes", active, connected) { active = it }
-    OutlinedButton(enabled = connected, onClick = {
+    QuietButton("Send goals", enabled = connected) {
         val g = listOf(steps, distance, calories, active).map { it.toIntOrNull() }
         if (g.any { it == null || it <= 0 }) {
             error = "Each goal must be more than 0."
@@ -248,11 +259,11 @@ private fun GoalsEditor(current: Payloads.Goals?, connected: Boolean, onSave: (P
             error = null
             onSave(Payloads.Goals(g[0]!!, g[1]!!, g[2]!!, g[3]!!, standHours = current?.standHours ?: 12))
         }
-    }) { Text("Send goals") }
+    }
     error?.let { Hint(it) }
 }
 
-// -- watch tab -------------------------------------------------------------------
+// -- display screen --------------------------------------------------------------
 
 @Composable
 fun WatchDisplaySettingsSection() {
@@ -262,25 +273,26 @@ fun WatchDisplaySettingsSection() {
     val st by settings.state.collectAsStateWithLifecycle()
     val version by prefs.version.collectAsStateWithLifecycle()
     val connected = connectedNow()
-    // Reads everything on this tab, including alarms, the crown and gestures.
-    LaunchedEffect(connected) { if (connected) settings.refreshWatch() }
     val v = st.values
 
-    Section("Watch settings") {
+    Section("Watch") {
         ReadStatus(st, connected) { settings.refreshWatch() }
         ChoiceRow("Raise wrist to wake", ON_OFF, v.wristRaise, connected) { settings.setWristRaise(it) }
-        val phone = if (settings.phoneUses24Hour()) "24-hour" else "12-hour"
+        ChoiceRow("Workout auto-detection", ON_OFF, v.workoutDetection, connected) { settings.setWorkoutDetection(it) }
+        ChoiceRow("Vibrate for incoming calls", ON_OFF, v.callReminder, connected) { settings.setCallReminder(it) }
+        HorizontalDivider()
+        val phone = if (settings.phoneUses24Hour()) "24h" else "12h"
         ChoiceRow(
             "Time format",
-            listOf(Prefs.TimeFormat.PHONE to "Same as phone ($phone)", Prefs.TimeFormat.H12 to "12-hour", Prefs.TimeFormat.H24 to "24-hour"),
+            listOf(Prefs.TimeFormat.PHONE to "Phone ($phone)", Prefs.TimeFormat.H12 to "12-hour", Prefs.TimeFormat.H24 to "24-hour"),
             if (version >= 0) prefs.timeFormat else null,
             connected,
             help = "The watch can't report this; the choice shown is what Companion last sent.",
         ) { settings.setTimeFormat(it) }
-        ChoiceRow("Workout auto-detection", ON_OFF, v.workoutDetection, connected) { settings.setWorkoutDetection(it) }
-        ChoiceRow("Vibrate for incoming calls", ON_OFF, v.callReminder, connected) { settings.setCallReminder(it) }
-        HorizontalDivider()
+    }
+    Section("Do not disturb") {
         ChoiceRow("Do not disturb", ON_OFF, v.dnd, connected) { settings.setDnd(it) }
+        HorizontalDivider()
         DndScheduleEditor(v.dndSchedule, v.dnd, connected) { settings.setDndSchedule(it) }
     }
 }
@@ -293,9 +305,9 @@ private fun DndScheduleEditor(current: Payloads.DndSchedule?, dndOn: Boolean?, c
     var to by remember(current) { mutableStateOf(hhmm(start.endMin)) }
     var error by remember(current) { mutableStateOf<String?>(null) }
 
-    ChoiceRow("Scheduled do not disturb", ON_OFF, scheduled, connected) { scheduled = it }
+    ChoiceRow("On a schedule", ON_OFF, scheduled, connected) { scheduled = it }
     TimeFields("From (HH:MM)", from, "To (HH:MM)", to, connected, { from = it }, { to = it })
-    OutlinedButton(enabled = connected, onClick = {
+    QuietButton("Send schedule", enabled = connected) {
         val s = scheduled
         val a = parseHhmm(from)
         val b = parseHhmm(to)
@@ -307,7 +319,7 @@ private fun DndScheduleEditor(current: Payloads.DndSchedule?, dndOn: Boolean?, c
         if (error == null && s != null && a != null && b != null) {
             onSave(Payloads.DndSchedule(alwaysOn = current?.alwaysOn ?: dndOn ?: false, scheduled = s, startMin = a, endMin = b))
         }
-    }) { Text("Send schedule") }
+    }
     error?.let { Hint(it) }
 }
 
@@ -338,9 +350,9 @@ fun WatchAlarmsSection() {
     Section("Alarms") {
         Hint(
             when {
-                st.reading -> "Reading alarms from the watch…"
+                st.reading -> "Reading alarms from the watch"
                 current == null -> "Couldn't read the watch's alarms. Sending replaces every alarm on it."
-                else -> "These are the watch's alarms. Send replaces the whole list on the watch."
+                else -> "The watch's alarms. Send replaces the whole list."
             },
         )
         drafts.forEachIndexed { i, d ->
@@ -348,11 +360,11 @@ fun WatchAlarmsSection() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(d.time, { d.time = it }, label = { Text("Time (HH:MM)") }, singleLine = true, modifier = Modifier.weight(1f))
                 Switch(checked = d.enabled, onCheckedChange = { d.enabled = it })
-                TextButton(onClick = { drafts.removeAt(i) }) { Text("Remove") }
+                LinkButton("Remove") { drafts.removeAt(i) }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DAYS.forEach { (bit, text) ->
-                    FilterChip(selected = (d.days and bit) != 0, onClick = { d.days = d.days xor bit }, label = { Text(text) })
+                    Chip(text, selected = (d.days and bit) != 0, role = Role.Checkbox) { d.days = d.days xor bit }
                 }
             }
             Hint(if (d.days == Payloads.Days.ONCE) "No days picked: rings once." else "Repeats on the days picked.")
@@ -367,8 +379,8 @@ fun WatchAlarmsSection() {
             if (d.snooze) NumberField("Snooze minutes", d.snoozeMin, true) { d.snoozeMin = it }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = drafts.size < Payloads.ALARMS_MAX, onClick = { drafts += AlarmDraft(Payloads.Alarm(7, 0)) }) { Text("Add alarm") }
-            OutlinedButton(enabled = connected, onClick = {
+            QuietButton("Add alarm", enabled = drafts.size < Payloads.ALARMS_MAX) { drafts += AlarmDraft(Payloads.Alarm(7, 0)) }
+            QuietButton("Send alarms", enabled = connected) {
                 val times = drafts.map { parseHhmm(it.time) }
                 val snoozes = drafts.map { if (it.snooze) it.snoozeMin.toIntOrNull() else 10 }
                 note = when {
@@ -376,12 +388,12 @@ fun WatchAlarmsSection() {
                     snoozes.any { it == null || it !in 1..60 } -> "Snooze minutes must be 1 to 60."
                     else -> null
                 }
-                if (note != null) return@OutlinedButton
+                if (note != null) return@QuietButton
                 settings.setAlarms(drafts.mapIndexed { i, d ->
                     val m = times[i]!!
                     Payloads.Alarm(m / 60, m % 60, d.enabled, d.days, d.label.trim(), d.snooze, snoozes[i]!!)
                 })
-            }) { Text("Send alarms") }
+            }
         }
         if (!connected) Hint("Connect the watch to send alarms.")
         note?.let { Hint(it) }
@@ -466,17 +478,19 @@ fun ButtonsAndGesturesSection() {
     val connected = connectedNow()
     val v = st.values
 
-    Section("Buttons and gestures") {
-        if (!connected) Hint("Connect the watch to change these.")
-        Text("Double-press the crown")
+    if (!connected) Hint("Connect the watch to change these.")
+    Section("Double-press the crown") {
         if (v.crown == null) Hint("Unknown: the watch didn't report its crown shortcut. Changing one sets all three.")
         ButtonPickers(Payloads.Button.CROWN, CROWN_SCENES, v.crown, connected) { settings.setButton(it) }
-        HorizontalDivider()
+    }
+    Section("Wrist gestures") {
         ChoiceRow("Quick gestures", ON_OFF, v.quickGestures, connected) { settings.setQuickGestures(it) }
-        Text("Rotate your wrist")
+    }
+    Section("Rotate your wrist") {
         if (v.rotate == null) Hint("Unknown: changing one sets all five.")
         ButtonPickers(Payloads.Button.ROTATE_WRIST, GESTURE_SCENES, v.rotate, connected) { settings.setButton(it) }
-        Text("Shake your wrist")
+    }
+    Section("Shake your wrist") {
         if (v.shake == null) Hint("Unknown: changing one sets all five.")
         ButtonPickers(Payloads.Button.SHAKE, GESTURE_SCENES, v.shake, connected) { settings.setButton(it) }
     }

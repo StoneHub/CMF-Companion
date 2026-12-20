@@ -105,7 +105,7 @@ simulator answers at once; a real watch may wait for the wearer, and on a bad ke
 silent where the simulator throws a decrypt error), BLE transport, MTU and reconnects, and
 the unknown frames sent on connect.
 
-Everything the app does is logged on its **Log** tab and in `adb logcat -s CmfCompanion`.
+Everything the app does is logged under **Settings > Log** and in `adb logcat -s CmfCompanion`.
 
 **Power.** One BLE connection, no polling. The service sleeps until the watch, a
 notification or a media change wakes it. Weather refreshes every 30 minutes; time syncs
@@ -122,7 +122,7 @@ every 15.
 ○  Speaker mode                                needs the watch allowed for calls in Bluetooth settings
 ```
 
-If you have a watch and five minutes, open an issue with your Log tab output.
+If you have a watch and five minutes, open an issue with your log (Settings > Log > Share).
 
 <br>
 

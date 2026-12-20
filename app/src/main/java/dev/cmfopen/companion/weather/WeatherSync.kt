@@ -15,6 +15,9 @@ import dev.cmfopen.protocol.Payloads.Weather
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,8 +43,11 @@ class WeatherSync(private val context: Context, private val prefs: Prefs, privat
 
     data class Report(val place: String, val tempC: Int, val description: String, val at: Long)
 
-    @Volatile var last: Report? = null
-        private set
+    private val _report = MutableStateFlow<Report?>(null)
+
+    /** The forecast last fetched. */
+    val report: StateFlow<Report?> = _report.asStateFlow()
+    val last: Report? get() = _report.value
 
     private var cached: ByteArray? = null
     private var cachedAt = 0L
@@ -135,7 +141,7 @@ class WeatherSync(private val context: Context, private val prefs: Prefs, privat
         val payload = Payloads.weather(place, tempC, days[0].condition, days, hours, sun)
         cached = payload
         cachedAt = System.currentTimeMillis()
-        last = Report(place, tempC, describe(code), cachedAt)
+        _report.value = Report(place, tempC, describe(code), cachedAt)
         DebugLog.info("weather: $place $tempC°C ${describe(code)}, ${days.size} days, ${hours.size} hours, AQI $aqi (${Bytes.hex(payload).take(18)}…)")
         return payload
     }

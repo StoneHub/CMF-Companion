@@ -63,4 +63,11 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.ui:ui-tooling-preview")
+
+    testImplementation("junit:junit:4.13.2")
+}
+
+// DotFontTest checks the app's dot-matrix face against the README banner.
+tasks.withType<Test>().configureEach {
+    systemProperty("banner", rootProject.file(".github/assets/banner-dark.svg").absolutePath)
 }

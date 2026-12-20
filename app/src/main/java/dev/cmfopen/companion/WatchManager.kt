@@ -55,6 +55,8 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
         val error: String? = null,
         val lastButton: String? = null,
         val retryInS: Int? = null,
+        /** When the watch's clock was last set from the phone (every login, then every 30 minutes). */
+        val timeSyncedAt: Long? = null,
     )
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -217,7 +219,13 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
         // the poll then, which would cost the full request timeout; poll only if nothing arrived.
         val bat = if (_state.value.battery != null) null else runCatching { s.battery() }.getOrNull()
         // Keep the pushed reading (handled in onWatchMessage) rather than clearing it.
-        _state.update { it.copy(phase = Phase.CONNECTED, firmware = fw, battery = bat?.level ?: it.battery, charging = bat?.charging ?: it.charging, error = null) }
+        // Login ends by setting the watch's clock.
+        _state.update {
+            it.copy(
+                phase = Phase.CONNECTED, firmware = fw, battery = bat?.level ?: it.battery, charging = bat?.charging ?: it.charging,
+                error = null, timeSyncedAt = System.currentTimeMillis(),
+            )
+        }
         DebugLog.info("connected: firmware $fw, battery ${_state.value.battery}%")
         onConnected()
         scope.launch { housekeeping(s, dropped) }
@@ -260,6 +268,7 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
             if (session !== s) return
             withSession("housekeeping") {
                 it.syncTime()
+                _state.update { st -> st.copy(timeSyncedAt = System.currentTimeMillis()) }
                 val b = it.battery()
                 _state.update { st -> st.copy(battery = b.level, charging = b.charging) }
             }
@@ -339,6 +348,12 @@ class WatchManager(private val context: Context, private val prefs: Prefs) {
     }
 
     fun findWatch() = launchWithSession("find watch") { it.findWatch() }
+
+    /** Set the watch's clock from the phone now. */
+    fun syncTime() = launchWithSession("time sync") {
+        it.syncTime()
+        _state.update { st -> st.copy(timeSyncedAt = System.currentTimeMillis()) }
+    }
 
     companion object {
         /**
