@@ -12,6 +12,9 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** "Find my phone" from the watch: ring loudly (even on silent) until stopped or 45 s pass. */
 class PhoneRinger(private val context: Context) {
@@ -21,7 +24,10 @@ class PhoneRinger(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val autoStop = Runnable { stop() }
 
-    val ringing get() = player != null
+    private val _ringing = MutableStateFlow(false)
+
+    /** True from ring() until stop(), for the dashboard. */
+    val ringing: StateFlow<Boolean> = _ringing.asStateFlow()
 
     fun toggle() = main.post { if (player != null) stop() else ring() }
 
@@ -40,6 +46,7 @@ class PhoneRinger(private val context: Context) {
                 start()
             }
         }.onFailure { DebugLog.warn("ringer: ${it.message}") }.getOrNull()
+        _ringing.value = true
         showNotification()
         main.postDelayed(autoStop, 45_000)
         DebugLog.info("find phone: ringing")
@@ -51,6 +58,7 @@ class PhoneRinger(private val context: Context) {
         player = null
         if (savedVolume >= 0) audio.setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0)
         savedVolume = -1
+        _ringing.value = false
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
 

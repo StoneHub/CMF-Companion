@@ -29,7 +29,7 @@ class WatchService : Service() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
                 Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED ->
-                    watch.launchWithSession("time sync") { it.syncTime() }
+                    watch.syncTime()
                 BluetoothAdapter.ACTION_STATE_CHANGED ->
                     if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_ON) watch.start()
             }

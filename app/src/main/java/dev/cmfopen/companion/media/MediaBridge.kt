@@ -17,6 +17,9 @@ import dev.cmfopen.companion.WatchManager
 import dev.cmfopen.companion.notify.NotificationForwarder
 import dev.cmfopen.protocol.Payloads
 import dev.cmfopen.protocol.WatchButton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Mirrors the phone's now-playing (YouTube, podcasts, Spotify, …) onto the watch's music card and
@@ -31,6 +34,13 @@ class MediaBridge(private val context: Context, private val prefs: Prefs, privat
     private var started = false
     private var lastSent: String? = null
     private val pushRunnable = Runnable { pushNow(false) }
+
+    data class NowPlaying(val title: String, val artist: String, val playing: Boolean)
+
+    private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
+
+    /** What the phone is playing, for the dashboard. Null when no app has a track. */
+    val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying.asStateFlow()
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> pick(list.orEmpty()) }
 
@@ -80,10 +90,10 @@ class MediaBridge(private val context: Context, private val prefs: Prefs, privat
     fun push(force: Boolean = false) = main.post { pushNow(force) }
 
     private fun pushNow(force: Boolean) {
-        if (!prefs.mirrorMedia || watch.apps.active || !watch.connected) return
         val c = controller
         val md = c?.metadata
-        val track = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: "Nothing playing"
+        val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        val track = title ?: "Nothing playing"
         val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: appName(c?.packageName)
         val state = when (c?.playbackState?.state) {
@@ -91,6 +101,8 @@ class MediaBridge(private val context: Context, private val prefs: Prefs, privat
             null, PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED -> Payloads.MUSIC_STOPPED
             else -> Payloads.MUSIC_PAUSED
         }
+        _nowPlaying.value = title?.let { NowPlaying(it, artist, state == Payloads.MUSIC_PLAYING) }
+        if (!prefs.mirrorMedia || watch.apps.active || !watch.connected) return
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val vol = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 16 / max
         val key = "$track|$artist|$state|$vol"

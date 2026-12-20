@@ -120,7 +120,7 @@ class WatchSettings(private val context: Context, private val prefs: Prefs, priv
             lock.withLock {
                 val ok = watch.withSession("set $what") { block(it); true } ?: false
                 if (ok) update(apply)
-                _state.update { it.copy(note = if (ok) null else "Couldn't set $what (see Log).") }
+                _state.update { it.copy(note = if (ok) null else "Couldn't set $what (see Settings > Log).") }
             }
         }
     }

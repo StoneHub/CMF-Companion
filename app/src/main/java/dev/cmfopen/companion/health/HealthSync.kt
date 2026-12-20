@@ -57,7 +57,7 @@ class HealthSync(private val context: Context, private val prefs: Prefs, private
 
     // -- settings ------------------------------------------------------------------
 
-    /** Off until the wearer turns it on in the Health tab (which also asks for permissions). */
+    /** Off until the wearer turns it on in the Health screen (which also asks for permissions). */
     var autoSync: Boolean
         get() = sp.getBoolean("auto_sync", false)
         set(v) { sp.edit().putBoolean("auto_sync", v).apply(); bump() }
@@ -71,7 +71,7 @@ class HealthSync(private val context: Context, private val prefs: Prefs, private
         get() = sp.getBoolean("distance_calories", false)
         set(v) { sp.edit().putBoolean("distance_calories", v).apply(); bump() }
 
-    /** Bumped on every settings change so the Health tab recomposes. */
+    /** Bumped on every settings change so the Health screen recomposes. */
     val settingsVersion = MutableStateFlow(0)
     private fun bump() { settingsVersion.value++ }
 
@@ -138,7 +138,7 @@ class HealthSync(private val context: Context, private val prefs: Prefs, private
         _status.update { it.copy(running = false, lastResult = result, pending = readPending().size, today = lastToday()) }
     }
 
-    /** Parse everything waiting and write it to Health Connect. Returns a line for the Health tab. */
+    /** Parse everything waiting and write it to Health Connect. Returns a line for the Health screen. */
     private suspend fun flush(): String {
         val (lineCount, messages) = readPendingCounted()
         if (messages.isEmpty()) {
