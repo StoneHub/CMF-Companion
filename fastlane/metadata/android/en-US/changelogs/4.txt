@@ -1,0 +1,9 @@
+A new dot-matrix look across the app, matching the watch. The tabs are now Watch, Alerts, Faces, Apps and Settings; Health and Log moved under Settings.
+
+The Watch tab is a dashboard: connection, battery, clock sync, find watch, ring phone, now playing and weather.
+
+Watch faces have their own tab, which lists the faces on the watch.
+
+New watch settings: display, alarms, health monitoring, reminders, goals, crown shortcut and wrist gestures.
+
+Temperature and distance units can be set separately.
