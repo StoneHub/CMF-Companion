@@ -15,8 +15,13 @@
 CMF Companion replaces Nothing X on your phone. It holds a single Bluetooth LE link to the
 watch from a quiet foreground service, and does the everyday work: notifications, music,
 weather, time, find‑my‑phone, watch faces, and small apps that draw on the watch's own
-screens. Pairing goes through the watch's factory shell, so there is no Nothing account and
-nothing leaves your phone.
+screens. Pairing goes through the watch's factory shell, so there is no Nothing account.
+
+**What weather sends.** Weather is on by default. While the watch is connected, it sends the
+phone's last known location, or the city you typed, to [Open‑Meteo](https://open-meteo.com)
+about every 30 minutes. It also asks Android for the name of the place, which can send the
+location to your phone's geocoding service. Without a city or location permission it sends
+nothing. Turn it off in Settings › Weather.
 
 <br>
 
