@@ -154,7 +154,7 @@ internal fun Onboarding(items: List<SetupItem>, onPick: (BluetoothDevice, String
             }
         }
         MonoLabel("Open companion · CMF Watch 3 Pro")
-        Hint("No account, no cloud. Three steps, about a minute.")
+        Hint("No account. Three steps, about a minute.")
         Step("01", "Close Nothing X", done = false, active = true) {
             Hint("The watch talks to one phone app at a time. Force-stop or uninstall Nothing X first.")
         }
