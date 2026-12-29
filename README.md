@@ -9,7 +9,7 @@
 > and Python `cmfkit` are the foundation this Android app stands on.
 
 ```
-●  AN OPEN ANDROID APP FOR THE CMF WATCH 3 PRO.  NO ACCOUNT.  NO CLOUD.  ONE CONNECTION.
+●  AN OPEN ANDROID APP FOR THE CMF WATCH 3 PRO.  NO ACCOUNT.  ONE CONNECTION.
 ```
 
 CMF Companion replaces Nothing X on your phone. It holds a single Bluetooth LE link to the
